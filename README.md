@@ -29,8 +29,8 @@ Necesitas tener **Go** instalado (versión 1.18 o superior).
 
 1.  Clona el repositorio:
     ```bash
-    git clone https://github.com/TU_REPOSITORIO/scope.git
-    cd scope
+    git clone https://github.com/alejandrofonsecacuza/Scope.git
+    cd Scope
     ```
 2.  Construye el binario y muévelo a tu `$PATH`:
     ```bash
