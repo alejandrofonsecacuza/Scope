@@ -4,7 +4,7 @@
 
 [![Go Version](https://img.shields.io/badge/go-%3E%3D1.18-blue)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![GitHub Repository](https://img.shields.io/badge/GitHub-Repo-brightgreen)](https://github.com/TU_REPOSITORIO/scope)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-Repo-brightgreen)](https://github.com/alejandrofonsecacuza/Scope.git)
 
 **Scope** es una herramienta de línea de comandos (CLI) minimalista y rápida para gestionar tus tareas y flujo de trabajo directamente en tu terminal. Inspirado en la sintaxis de Git, utiliza **Go** para ofrecer un rendimiento instantáneo y una interfaz limpia.
 
