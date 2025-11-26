@@ -1,0 +1,11 @@
+.scope
+#Go project
+bin/
+obj/
+vendor/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
