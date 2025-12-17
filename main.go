@@ -1,365 +1,276 @@
-// main.go
 package main
 
 import (
-    "fmt"
-    "os"
-    "strings"
-    "time"
-    
-    "github.com/muesli/termenv" 
-    "github.com/google/uuid" 
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/muesli/termenv"
 )
 
-// --- VARIABLES GLOBALES DE ESTILO ---
 var p = termenv.DefaultOutput()
 var colorDone = p.Color("#00FF00")
 var colorPending = p.Color("#FFA500")
 var colorTag = p.Color("#808080")
-var colorID = p.Color("#ADD8E6") 
+var colorID = p.Color("#ADD8E6")
 
-// main function remains unchanged
 func main() {
-    if len(os.Args) < 2 {
-        printHelp()
-        return
-    }
+	if len(os.Args) < 2 {
+		printHelp()
+		return
+	}
 
-    command := os.Args[1]
+	command := os.Args[1]
 
-    switch command {
-    case "init":
-        handleInit()
-    case "add":
-        handleAdd(os.Args[2:])
-    case "list":
-        handleList()
-    case "done":
-        handleDone(os.Args[2:])
-    case "undo":
-        handleUndo(os.Args[2:])
-    case "rm":
-        handleRemove(os.Args[2:])
-    case "log":
-        handleLog()
-    case "status":
-        handleStatus()
-    default:
-        fmt.Println(LangMap["ErrUnknownCmd"], command)
-        printHelp()
-    }
+	switch command {
+	case "init":
+		handleInit()
+	case "add":
+		handleAdd(os.Args[2:])
+	case "list":
+		handleList()
+	case "done":
+		handleDone(os.Args[2:])
+	case "undo":
+		handleUndo(os.Args[2:])
+	case "rm":
+		handleRemove(os.Args[2:])
+	case "log":
+		handleLog()
+	case "status":
+		handleStatus()
+	default:
+		fmt.Println(LangMap["ErrUnknownCmd"], command)
+		printHelp()
+	}
 }
 
-// printHelp remains largely unchanged but ensures consistent spacing
 func printHelp() {
-    fmt.Println(p.String("\n" + LangMap["HelpTitle"]).Bold().Foreground(colorID).String())
-    fmt.Println(LangMap["HelpSeparator"])
-    // Alineación de comandos: usamos %-25s para el comando y luego el texto
-    fmt.Printf("%-25s %s\n", p.String("scope init").Bold().String(), LangMap["HelpInit"])
-    fmt.Printf("%-25s %s\n", p.String("scope add").Bold().String(), LangMap["HelpAdd"])
-    fmt.Printf("%-25s %s\n", p.String("scope list").Bold().String(), LangMap["HelpList"])
-    fmt.Printf("%-25s %s\n", p.String("scope done <ID>").Bold().String(), LangMap["HelpDone"])
-    fmt.Printf("%-25s %s\n", p.String("scope undo <ID>").Bold().String(), LangMap["HelpUndo"])
-    fmt.Printf("%-25s %s\n", p.String("scope rm <ID>").Bold().String(), LangMap["HelpRemove"])
-    fmt.Printf("%-25s %s\n", p.String("scope log").Bold().String(), LangMap["HelpLog"])
-    fmt.Printf("%-25s %s\n", p.String("scope status").Bold().String(), LangMap["HelpStatus"])
-    fmt.Println(LangMap["HelpSeparator"])
+	fmt.Println(p.String("\n" + LangMap["HelpTitle"]).Bold().Foreground(colorID).String())
+	fmt.Println(LangMap["HelpSeparator"])
+	fmt.Printf("%-25s %s\n", p.String("scope init").Bold().String(), LangMap["HelpInit"])
+	fmt.Printf("%-25s %s\n", p.String("scope add").Bold().String(), LangMap["HelpAdd"])
+	fmt.Printf("%-25s %s\n", p.String("scope list").Bold().String(), LangMap["HelpList"])
+	fmt.Printf("%-25s %s\n", p.String("scope done <ID>").Bold().String(), LangMap["HelpDone"])
+	fmt.Printf("%-25s %s\n", p.String("scope undo <ID>").Bold().String(), LangMap["HelpUndo"])
+	fmt.Printf("%-25s %s\n", p.String("scope rm <ID>").Bold().String(), LangMap["HelpRemove"])
+	fmt.Printf("%-25s %s\n", p.String("scope log").Bold().String(), LangMap["HelpLog"])
+	fmt.Printf("%-25s %s\n", p.String("scope status").Bold().String(), LangMap["HelpStatus"])
+	fmt.Println(LangMap["HelpSeparator"])
 }
+
+// --- HELPER PARA BÚSQUEDA PARCIAL (TIPO DOCKER) ---
+func findTaskIndex(tasks []Task, partialID string) (int, error) {
+	var matchIndices []int
+	for i, t := range tasks {
+		if strings.HasPrefix(t.ID, partialID) {
+			matchIndices = append(matchIndices, i)
+		}
+	}
+	if len(matchIndices) == 0 {
+		return -1, fmt.Errorf(LangMap["ErrTaskNotFound"], partialID)
+	}
+	if len(matchIndices) > 1 {
+		var ids []string
+		for _, idx := range matchIndices {
+			ids = append(ids, tasks[idx].ID)
+		}
+		return -1, fmt.Errorf("Error: ID '%s' is ambiguous. Matches: %s", partialID, strings.Join(ids, ", "))
+	}
+	return matchIndices[0], nil
+}
+
+// --- HANDLERS ---
 
 func handleInit() {
-    if CheckInit() {
-        fmt.Println(LangMap["MsgAlreadyInit"])
-        return
-    }
-    if err := InitScope(); err != nil {
-        fmt.Println("Error al inicializar:", err)
-        return
-    }
-    fmt.Println(LangMap["MsgInitSuccess"])
+	if CheckInit() {
+		fmt.Println(LangMap["MsgAlreadyInit"])
+		return
+	}
+	if err := InitScope(); err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
+	fmt.Println(LangMap["MsgInitSuccess"])
 }
 
-// handleAdd - Ahora genera un UUID de 8 caracteres
 func handleAdd(args []string) {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    if len(args) == 0 {
-        fmt.Println(LangMap["ErrMissingDesc"])
-        return
-    }
+	if !CheckInit() {
+		fmt.Println(LangMap["ErrNotInit"])
+		return
+	}
+	if len(args) == 0 {
+		fmt.Println(LangMap["ErrMissingDesc"])
+		return
+	}
 
-    description := args[0]
-    var tags []string
+	description := args[0]
+	var tags []string
+	if len(args) > 1 {
+		for _, arg := range args[1:] {
+			if strings.HasPrefix(arg, "+") || strings.HasPrefix(arg, "@") {
+				tags = append(tags, arg)
+			} else {
+				description += " " + arg
+			}
+		}
+	}
 
-    if len(args) > 1 {
-        for _, arg := range args[1:] {
-            if strings.HasPrefix(arg, "+") || strings.HasPrefix(arg, "@") {
-                tags = append(tags, arg)
-            } else {
-                description += " " + arg
-            }
-        }
-    }
-    
-    tasks, _ := LoadTasks()
-    
-    // Generar un UUID único y usar los primeros 8 caracteres
+	tasks, _ := LoadTasks()
 	newID := uuid.New().String()[:8]
+	newTask := Task{
+		ID:          newID,
+		Description: description,
+		Done:        false,
+		Tags:        tags,
+		CreatedAt:   time.Now(),
+	}
+	tasks = append(tasks, newTask)
+	SaveTasks(tasks)
 
-    newTask := Task{
-        ID:          newID, // ID ahora es string
-        Description: description,
-        Done:        false,
-        Tags:        tags,
-        CreatedAt:   time.Now(),
-    }
-
-    tasks = append(tasks, newTask)
-    SaveTasks(tasks)
-    
-    tagStr := strings.Join(tags, " ")
-    // %s en el formato
-    fmt.Printf(LangMap["MsgTaskAdded"] + "\n", newTask.ID, newTask.Description, p.String(tagStr).Foreground(colorTag).String())
+	tagStr := p.String(strings.Join(tags, " ")).Foreground(colorTag).String()
+	fmt.Printf(LangMap["MsgTaskAdded"]+"\n", newTask.ID, newTask.Description, tagStr)
 }
 
-// handleList - Usa ID string y fixed width %-8s
 func handleList() {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    tasks, _ := LoadTasks()
+	if !CheckInit() {
+		fmt.Println(LangMap["ErrNotInit"])
+		return
+	}
+	tasks, _ := LoadTasks()
+	fmt.Println(p.String("\n" + LangMap["MsgListTitle"]).Bold().String())
+	fmt.Println("ID       | Task")
+	fmt.Println("---------|----------------------")
 
-    fmt.Println(p.String("\n" + LangMap["MsgListTitle"]).Bold().String())
-    // Encabezado con ancho fijo: ID (8) | Task
-    fmt.Println("ID       | Task")
-    fmt.Println("---------|----------------------")
-    
-    hasPending := false
-    for _, t := range tasks {
-        if !t.Done {
-            hasPending = true
-            
-            // Usar %-8s para la alineación
-            idStr := p.String(t.ID).Foreground(colorID).Bold().String()
-            tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
-
-            // %-8s asegura la alineación
-            fmt.Printf("%-8s | %s %s\n", 
-                        idStr, 
-                        p.String(t.Description).Foreground(colorPending).String(), 
-                        tagStr)
-        }
-    }
-    
-    if !hasPending {
-        fmt.Println(LangMap["MsgNoPending"])
-    }
-    fmt.Println("-------------------------")
+	hasPending := false
+	for _, t := range tasks {
+		if !t.Done {
+			hasPending = true
+			idStr := p.String(t.ID).Foreground(colorID).Bold().String()
+			tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
+			fmt.Printf("%-8s | %s %s\n", idStr, p.String(t.Description).Foreground(colorPending).String(), tagStr)
+		}
+	}
+	if !hasPending {
+		fmt.Println(LangMap["MsgNoPending"])
+	}
+	fmt.Println("-------------------------")
 }
 
-// handleDone - Usa ID string
 func handleDone(args []string) {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    if len(args) == 0 {
-        fmt.Println(LangMap["ErrMissingID"])
-        return
-    }
-
-    taskID := args[0] // ID es ahora string
-
-    tasks, _ := LoadTasks()
-    found := false
-
-    for i, t := range tasks {
-        // Coincidencia de string
-        if t.ID == taskID {
-            tasks[i].Done = true
-            tasks[i].CompletedAt = time.Now()
-            found = true
-            break
-        }
-    }
-
-    if found {
-        SaveTasks(tasks)
-        dateStr := p.String(time.Now().Format("02 Jan 06")).Foreground(colorDone).String()
-        fmt.Printf(LangMap["MsgTaskDone"] + "\n", taskID, dateStr) // %s
-    } else {
-        fmt.Printf(LangMap["ErrTaskNotFound"] + "\n", taskID) // %s
-    }
+	if !CheckInit() || len(args) == 0 {
+		fmt.Println(LangMap["ErrMissingID"])
+		return
+	}
+	tasks, _ := LoadTasks()
+	idx, err := findTaskIndex(tasks, args[0])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	tasks[idx].Done = true
+	tasks[idx].CompletedAt = time.Now()
+	SaveTasks(tasks)
+	dateStr := p.String(time.Now().Format("02 Jan 06")).Foreground(colorDone).String()
+	fmt.Printf(LangMap["MsgTaskDone"]+"\n", tasks[idx].ID, dateStr)
 }
 
-// handleUndo - Usa ID string
 func handleUndo(args []string) {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    if len(args) == 0 {
-        fmt.Println(LangMap["ErrMissingID"])
-        return
-    }
-
-    taskID := args[0] // ID es ahora string
-
-    tasks, _ := LoadTasks()
-    found := false
-
-    for i, t := range tasks {
-        if t.ID == taskID {
-            tasks[i].Done = false
-            tasks[i].CompletedAt = time.Time{}
-            found = true
-            break
-        }
-    }
-
-    if found {
-        SaveTasks(tasks)
-        fmt.Printf(LangMap["MsgTaskUndo"] + "\n", taskID) // %s
-    } else {
-        fmt.Printf(LangMap["ErrTaskNotFound"] + "\n", taskID) // %s
-    }
+	if !CheckInit() || len(args) == 0 {
+		fmt.Println(LangMap["ErrMissingID"])
+		return
+	}
+	tasks, _ := LoadTasks()
+	idx, err := findTaskIndex(tasks, args[0])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	tasks[idx].Done = false
+	tasks[idx].CompletedAt = time.Time{}
+	SaveTasks(tasks)
+	fmt.Printf(LangMap["MsgTaskUndo"]+"\n", tasks[idx].ID)
 }
 
-// handleRemove - Usa ID string
 func handleRemove(args []string) {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    if len(args) == 0 {
-        fmt.Println(LangMap["ErrMissingID"])
-        return
-    }
-
-    taskID := args[0] // ID es ahora string
-
-    tasks, _ := LoadTasks()
-    found := false
-    indexToRemove := -1
-
-    for i, t := range tasks {
-        if t.ID == taskID {
-            indexToRemove = i
-            found = true
-            break
-        }
-    }
-
-    if found {
-        tasks = append(tasks[:indexToRemove], tasks[indexToRemove+1:]...)
-
-        SaveTasks(tasks)
-        fmt.Printf(LangMap["MsgTaskRemoved"] + "\n", taskID) // %s
-    } else {
-        fmt.Printf(LangMap["ErrTaskNotFound"] + "\n", taskID) // %s
-    }
+	if !CheckInit() || len(args) == 0 {
+		fmt.Println(LangMap["ErrMissingID"])
+		return
+	}
+	tasks, _ := LoadTasks()
+	idx, err := findTaskIndex(tasks, args[0])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	deletedID := tasks[idx].ID
+	tasks = append(tasks[:idx], tasks[idx+1:]...)
+	SaveTasks(tasks)
+	fmt.Printf(LangMap["MsgTaskRemoved"]+"\n", deletedID)
 }
 
-
-// handleLog - Usa Emojis, fixed width y muestra solo la fecha relevante
 func handleLog() {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    tasks, _ := LoadTasks()
-
-    fmt.Println(p.String("\n" + LangMap["MsgLogTitle"]).Bold().String())
-    if len(tasks) == 0 {
-        fmt.Println(LangMap["MsgLogNoTasks"])
-        return
-    }
-
-    // Encabezado de Log: S (Emoji) | ID (8) | DATE (11)
-    fmt.Println(p.String("S | ID       | DATE       | TASK DESCRIPTION").Underline().String())
-
-    for _, t := range tasks {
-        statusEmoji := LangMap["StatusPendingEmoji"]
-        statusColor := colorPending
-        
-        // Determinar qué fecha mostrar para la columna DATE
-        displayDate := t.CreatedAt.Format("02 Jan 06") 
-
-        if t.Done {
-            statusEmoji = LangMap["StatusDoneEmoji"]
-            statusColor = colorDone
-            displayDate = t.CompletedAt.Format("02 Jan 06") 
-        }
-        
-        tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
-        
-        // Alineación Fija:
-        // ID: %-8s
-        // DATE: %-11s 
-        fmt.Printf(
-            "%s | %-8s | %-11s | %s %s\n",
-            p.String(statusEmoji).Foreground(statusColor).String(), 
-            p.String(t.ID).Bold().String(), 
-            displayDate, 
-            t.Description,
-            tagStr,
-        )
-    }
-    fmt.Println("--------------------------------")
+	if !CheckInit() {
+		fmt.Println(LangMap["ErrNotInit"])
+		return
+	}
+	tasks, _ := LoadTasks()
+	fmt.Println(p.String("\n" + LangMap["MsgLogTitle"]).Bold().String())
+	if len(tasks) == 0 {
+		fmt.Println(LangMap["MsgLogNoTasks"])
+		return
+	}
+	fmt.Println(p.String("S | ID       | DATE       | TASK DESCRIPTION").Underline().String())
+	for _, t := range tasks {
+		statusEmoji := LangMap["StatusPendingEmoji"]
+		statusColor := colorPending
+		displayDate := t.CreatedAt.Format("02 Jan 06")
+		if t.Done {
+			statusEmoji = LangMap["StatusDoneEmoji"]
+			statusColor = colorDone
+			displayDate = t.CompletedAt.Format("02 Jan 06")
+		}
+		tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
+		fmt.Printf("%s | %-8s | %-11s | %s %s\n",
+			p.String(statusEmoji).Foreground(statusColor).String(),
+			p.String(t.ID).Bold().String(),
+			displayDate,
+			t.Description,
+			tagStr)
+	}
+	fmt.Println("--------------------------------")
 }
 
-// handleStatus - Corregido el encabezado y usa la alineación %-20s
 func handleStatus() {
-    if !CheckInit() {
-        fmt.Println(LangMap["ErrNotInit"])
-        return
-    }
-    tasks, _ := LoadTasks()
+	if !CheckInit() {
+		fmt.Println(LangMap["ErrNotInit"])
+		return
+	}
+	tasks, _ := LoadTasks()
+	fmt.Println(p.String("\n--- STATUS SUMMARY ---").Bold().Foreground(colorID).String())
+	if len(tasks) == 0 {
+		fmt.Println("\n" + LangMap["StatusStartPrompt"])
+		return
+	}
+	doneCount := 0
+	for _, t := range tasks {
+		if t.Done {
+			doneCount++
+		}
+	}
+	total := len(tasks)
+	pending := total - doneCount
+	pct := (float64(doneCount) / float64(total)) * 100
 
-    totalTasks := len(tasks)
-    
-    // **CORRECCIÓN DEL ENCABEZADO**
-    // Se añade un título claro antes de la tabla de datos.
-    fmt.Println(p.String("\n--- STATUS SUMMARY ---").Bold().Foreground(colorID).String())
-    
-    if totalTasks == 0 {
-        fmt.Println("\n" + LangMap["StatusStartPrompt"])
-        return
-    }
+	fmt.Printf("%-20s %d\n", LangMap["StatusTotal"], total)
+	fmt.Printf("%-20s %s\n", LangMap["StatusDone"], p.String(fmt.Sprintf("%d", doneCount)).Foreground(colorDone).String())
+	fmt.Printf("%-20s %s\n", LangMap["StatusPending"], p.String(fmt.Sprintf("%d", pending)).Foreground(colorPending).String())
 
-    doneCount := 0
-    for _, t := range tasks {
-        if t.Done {
-            doneCount++
-        }
-    }
-
-    pendingCount := totalTasks - doneCount
-    
-    completionPercentage := 0.0
-    if totalTasks > 0 {
-        completionPercentage = float64(doneCount) / float64(totalTasks) * 100
-    }
-    
-    // Usamos %-20s para alinear las etiquetas (Total, Done, Pending)
-    // El título de la tabla se ha movido fuera para usar un título más genérico.
-    fmt.Printf("%-20s %s\n", LangMap["StatusTotal"], p.String(fmt.Sprintf("%d", totalTasks)).Bold().String())
-    fmt.Printf("%-20s %s\n", LangMap["StatusDone"], p.String(fmt.Sprintf("%d", doneCount)).Foreground(colorDone).Bold().String())
-    fmt.Printf("%-20s %s\n", LangMap["StatusPending"], p.String(fmt.Sprintf("%d", pendingCount)).Foreground(colorPending).Bold().String())
-    
-    // Barra de progreso y porcentaje
-    barLength := 40
-    filled := int(completionPercentage / 100 * float64(barLength))
-    
-    bar := p.String(strings.Repeat("█", filled)).Background(colorDone).String() + strings.Repeat("░", barLength - filled)
-    
-    fmt.Printf("%s %.2f%% %s\n", 
-        p.String(LangMap["StatusProgress"]).Bold().String(), 
-        completionPercentage,
-        p.String(LangMap["StatusBar"]).String(),
-    )
-    fmt.Printf("[%s]\n", bar)
-    fmt.Println("--------------------------")
+	barLen := 40
+	filled := int(pct / 100 * float64(barLen))
+	bar := p.String(strings.Repeat("█", filled)).Foreground(colorDone).String() + strings.Repeat("░", barLen-filled)
+	fmt.Printf("%s %.2f%% %s\n[%s]\n", LangMap["StatusProgress"], pct, LangMap["StatusBar"], bar)
+	fmt.Println("--------------------------")
 }
