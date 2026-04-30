@@ -15,7 +15,13 @@ sudo cp scope /usr/local/bin/scope
 
 To release a new version, change the version string in the `-ldflags` flag. The source default (`var version = "dev"`) is only used when building without ldflags.
 
-No automated tests or linting configs. Verification is manual via CLI commands. The live data lives in `.scope/tasks.json` and is safe to inspect or edit directly.
+Run tests:
+
+```bash
+go test ./... -v
+```
+
+Tests cover flag parsing, ID lookup, date parsing, sort order, and priority validation. The live data lives in `.scope/tasks.json` and is safe to inspect or edit directly.
 
 ## Agent-Oriented Design
 

@@ -1,4 +1,4 @@
-module scope
+module github.com/alejandrofonsecacuza/scope
 
 go 1.25.4
 

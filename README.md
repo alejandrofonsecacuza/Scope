@@ -1,39 +1,62 @@
-# Scope: El Gestor de Tareas CLI para Humanos y Agentes
+# Scope
 
-![Banner](img/banner.jpg)
+A minimal, Git-inspired CLI task manager built to be operated by AI agents and humans alike.
 
+[![CI](https://github.com/alejandrofonsecacuza/scope/actions/workflows/ci.yml/badge.svg)](https://github.com/alejandrofonsecacuza/scope/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/go-%3E%3D1.21-blue)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-4.0.0-brightgreen)](https://github.com/alejandrofonsecacuza/Scope)
-
-**Scope** es una herramienta CLI minimalista para gestionar tareas directamente desde la terminal. Inspirado en la sintaxis de Git, está diseñado para ser rápido, predecible y operable tanto por humanos como por agentes de IA a través de su modo de salida `--json`.
+[![Version](https://img.shields.io/badge/version-4.0.0-brightgreen)](https://github.com/alejandrofonsecacuza/scope/releases)
 
 ---
 
-## Características
+## Why Scope
 
-- **IDs únicos con prefijo parcial** — UUIDs de 8 caracteres con búsqueda parcial al estilo Docker (`scope done a3f` en lugar del ID completo).
-- **Prioridades** — `high`, `medium`, `low`. El listado se ordena automáticamente por prioridad y fecha de vencimiento.
-- **Fechas límite** — `today`, `tomorrow` o `YYYY-MM-DD`. Las tareas vencidas se resaltan en rojo.
-- **Tags y contextos** — `+tag` y `@contexto` filtrables desde `scope list`.
-- **Modo JSON** — Toda salida es parseable con `--json`. Sin ANSI, sin texto decorativo. Pensado para agentes.
-- **Historial inmutable** — `scope log` muestra el registro completo con marcas de tiempo.
-- **Un solo binario** — Sin dependencias externas en tiempo de ejecución. Datos en `.scope/tasks.json`.
+Most task managers are built for humans reading a UI. Scope is built for **both humans and AI agents** running commands.
 
----
-
-## Instalación
-
-Requiere **Go 1.21** o superior.
+Every command outputs clean, parseable JSON with `--json`. Errors always return `{"error": "message"}` on stdout with exit code 1. Success is exit code 0. No ANSI codes, no decorative text, no ambiguity — an agent can drive the full workflow without any screen-scraping.
 
 ```bash
-git clone https://github.com/alejandrofonsecacuza/Scope.git
-cd Scope
+# An agent checks what to do next
+scope next --json
+# {"id":"a3f9c12b","description":"Implement token refresh","priority":"high",...}
+
+# Marks it done and gets the updated task back
+scope done a3f --json
+# {"id":"a3f9c12b","done":true,"completed_at":"2026-05-01T11:30:00-03:00",...}
+
+# Gets a full project snapshot
+scope status --json
+# {"total":8,"done":3,"pending":5,"high_priority_pending":2,"overdue":1,"progress_pct":37.5}
+```
+
+---
+
+## Features
+
+- **Partial ID matching** — Docker-style: `scope done a3f` instead of typing the full 8-character ID.
+- **Priorities** — `high`, `medium`, `low`. List auto-sorts by priority then due date.
+- **Due dates** — `today`, `tomorrow`, or `YYYY-MM-DD`. Overdue tasks are highlighted in red.
+- **Tags and contexts** — `+tag` and `@context`, filterable from `scope list`.
+- **JSON mode** — Every command supports `--json`. No ANSI, no decoration, fully parseable.
+- **Immutable log** — `scope log` shows the full history with timestamps.
+- **Single binary** — No runtime dependencies. Data lives in `.scope/tasks.json`.
+
+---
+
+## Installation
+
+Requires **Go 1.21** or later.
+
+```bash
+git clone https://github.com/alejandrofonsecacuza/scope.git
+cd scope
 go build -ldflags "-X main.version=4.0.0" -o scope
 sudo mv scope /usr/local/bin/scope
 ```
 
-Verifica la instalación:
+Or download a prebuilt binary from the [releases page](https://github.com/alejandrofonsecacuza/scope/releases).
+
+Verify:
 
 ```bash
 scope --version
@@ -42,140 +65,135 @@ scope --version
 
 ---
 
-## Uso
-
-Inicializa scope en tu proyecto:
+## Quick start
 
 ```bash
+# Initialize in your project directory
 scope init
-```
 
-Esto crea `.scope/tasks.json`. El directorio `.scope/` está en `.gitignore` por defecto — las tareas son locales a tu máquina.
+# Add tasks
+scope add 'Implement OAuth flow' -p high -d 2026-05-10 +auth @backend
+scope add 'Write tests' -p medium +tests
+scope add 'Update docs' -p low
 
----
-
-## Comandos
-
-| Comando | Descripción |
-|---|---|
-| `scope init` | Inicializa scope en el directorio actual |
-| `scope add 'desc' [opts]` | Añade una tarea |
-| `scope list [filtros]` | Lista tareas pendientes ordenadas por prioridad |
-| `scope done <ID>` | Marca una tarea como completada |
-| `scope undo <ID>` | Revierte una tarea a pendiente |
-| `scope rm <ID>` | Elimina permanentemente una tarea |
-| `scope edit <ID> [opts]` | Edita una tarea existente |
-| `scope show <ID>` | Muestra el detalle completo de una tarea |
-| `scope next` | Muestra la tarea pendiente más urgente |
-| `scope search <query>` | Búsqueda en descripciones y tags |
-| `scope log` | Historial completo (todas las tareas) |
-| `scope status` | Resumen de progreso con barra visual |
-| `scope --version` | Muestra la versión instalada |
-
-### Opciones disponibles
-
-| Opción | Comandos | Efecto |
-|---|---|---|
-| `--json` | todos | Salida JSON sin ANSI (para agentes) |
-| `-p high\|medium\|low` | `add`, `edit`, `list` | Establece o filtra por prioridad |
-| `-d YYYY-MM-DD\|today\|tomorrow` | `add`, `edit` | Fecha límite |
-| `+tag @contexto` | `add`, `edit`, `list` | Añade o filtra por tag |
-| `--all` | `list`, `log` | Incluye tareas completadas |
-| `--overdue` | `list` | Solo tareas vencidas |
-| `--clear-due` | `edit` | Elimina la fecha límite |
-| `--clear-priority` | `edit` | Elimina la prioridad |
-
----
-
-## Ejemplos
-
-```bash
-# Añadir tareas con metadata
-scope add 'Implementar OAuth' -p high -d 2026-05-10 +auth @backend
-scope add 'Escribir tests' -p medium +tests
-scope add 'Actualizar docs' -p low
-
-# Ver qué toca hacer ahora
+# See what to work on next
 scope next
 
-# Listar solo tareas de alta prioridad
-scope list -p high
-
-# Filtrar por tag
-scope list +auth
-
-# Ver tareas vencidas
-scope list --overdue
-
-# Marcar como hecha (prefijo parcial del ID)
+# Mark done (partial ID is fine)
 scope done a3f
 
-# Editar una tarea
-scope edit a3f 'Implementar OAuth y refresh tokens' -d tomorrow
-
-# Buscar en todas las tareas
-scope search oauth
-
-# Resumen del proyecto
+# Project summary
 scope status
 ```
 
-### Salida de `scope list`
+---
 
-```
-PENDING TASKS
-ID       | P | DUE        | TASK
----------|---|------------|--------------------------------
-a3f9c12b | H | 2026-05-10 | Implementar OAuth +auth @backend
-ddb82887 | M |            | Escribir tests +tests
-f430297d | L |            | Actualizar docs
-```
+## Commands
 
-### Salida de `scope status --json`
+| Command | Description |
+|---|---|
+| `scope init` | Initialize scope in the current directory |
+| `scope add 'desc' [opts]` | Add a task |
+| `scope list [filters]` | List pending tasks, sorted by priority |
+| `scope done <ID>` | Mark a task complete |
+| `scope undo <ID>` | Revert a task to pending |
+| `scope rm <ID>` | Permanently delete a task |
+| `scope edit <ID> [opts]` | Edit a task in place |
+| `scope show <ID>` | Full details of one task |
+| `scope next` | Highest-priority pending task |
+| `scope search <query>` | Full-text search across descriptions and tags |
+| `scope log` | Full history (all statuses) |
+| `scope status` | Progress summary |
+| `scope --version` | Print installed version |
+
+### Flags
+
+| Flag | Commands | Effect |
+|---|---|---|
+| `--json` | all | Machine-readable JSON output |
+| `-p high\|medium\|low` | `add`, `edit`, `list` | Set or filter by priority |
+| `-d YYYY-MM-DD\|today\|tomorrow` | `add`, `edit` | Set due date |
+| `+tag @context` | `add`, `edit`, `list` | Add or filter by tag |
+| `--all` | `list`, `log` | Include completed tasks |
+| `--overdue` | `list` | Only past-due tasks |
+| `--clear-due` | `edit` | Remove due date |
+| `--clear-priority` | `edit` | Remove priority |
+
+---
+
+## JSON contract
+
+All `--json` output goes to stdout. Exit codes are the source of truth.
+
+| Outcome | Exit code | Stdout |
+|---|---|---|
+| Success | 0 | Task object, array, or stats |
+| Error | 1 | `{"error": "message"}` |
+
+`scope next --json` returns `null` (not an error) when there are no pending tasks.
+
+### Task object
 
 ```json
 {
-  "total": 3,
-  "done": 0,
-  "pending": 3,
-  "high_priority_pending": 1,
-  "overdue": 0,
-  "progress_pct": 0
+  "id": "a3f9c12b",
+  "description": "Implement OAuth flow",
+  "done": false,
+  "tags": ["+auth", "@backend"],
+  "priority": "high",
+  "due_date": "2026-05-10T23:59:59-03:00",
+  "created_at": "2026-04-30T10:00:00-03:00"
+}
+```
+
+Fields `priority`, `due_date`, and `completed_at` are omitted from JSON when not set.
+
+### Status object
+
+```json
+{
+  "total": 8,
+  "done": 3,
+  "pending": 5,
+  "high_priority_pending": 2,
+  "overdue": 1,
+  "progress_pct": 37.5
 }
 ```
 
 ---
 
-## Uso con agentes de IA
+## Using scope with AI agents (Claude Code)
 
-Scope está diseñado para ser operado por agentes como Claude Code. Todas las respuestas en modo `--json` son deterministas:
-
-- **Exit code 0** → éxito, parsea stdout como JSON.
-- **Exit code 1** → error, stdout contiene `{"error": "mensaje"}`.
+Copy `.claude/commands/scope.md` from this repo to `~/.claude/commands/` to add `/scope` as a global custom command in Claude Code. The command teaches the agent when and how to use scope, including the full JSON contract and standard workflows.
 
 ```bash
-# El agente puede saber qué hacer a continuación sin contexto previo
-scope next --json
-
-# Añadir y obtener el ID del resultado para operar sobre él
-result=$(scope add 'Tarea del agente' -p high --json)
-id=$(echo $result | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
-scope done $id --json
+cp .claude/commands/scope.md ~/.claude/commands/scope.md
 ```
 
-Si tienes Claude Code, añade `/scope` como comando personalizado global copiando `.claude/commands/scope.md` a `~/.claude/commands/`.
+Then in any Claude Code session, type `/scope` to load the instructions.
 
 ---
 
-## Contribuciones
+## Building with a specific version
 
-1. Haz un fork del repositorio.
-2. Crea una rama (`git checkout -b feature/nueva-funcionalidad`).
-3. Haz commit de tus cambios (`git commit -m 'feat: descripción'`).
-4. Abre un Pull Request.
+The version is injected at build time — the source code has no hardcoded version string:
 
-## Licencia
+```bash
+go build -ldflags "-X main.version=4.1.0" -o scope
+```
 
-MIT. Consulta el archivo [LICENSE](LICENSE) para más detalles.
+---
+
+## Contributing
+
+1. Fork the repository.
+2. Create a branch: `git checkout -b feat/your-feature`.
+3. Commit your changes: `git commit -m 'feat: description'`.
+4. Open a pull request.
+
+## License
+
+MIT. See [LICENSE](LICENSE) for details.
 
 <center><img src="img/icon.png"/></center>
