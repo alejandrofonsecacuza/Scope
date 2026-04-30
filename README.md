@@ -1,4 +1,4 @@
-# 🔭 Scope: El Gestor de Tareas CLI para Humanos y Agentes
+# Scope: El Gestor de Tareas CLI para Humanos y Agentes
 
 ![Banner](img/banner.jpg)
 
@@ -10,7 +10,7 @@
 
 ---
 
-## ✨ Características
+## Características
 
 - **IDs únicos con prefijo parcial** — UUIDs de 8 caracteres con búsqueda parcial al estilo Docker (`scope done a3f` en lugar del ID completo).
 - **Prioridades** — `high`, `medium`, `low`. El listado se ordena automáticamente por prioridad y fecha de vencimiento.
@@ -22,7 +22,7 @@
 
 ---
 
-## 🚀 Instalación
+## Instalación
 
 Requiere **Go 1.21** o superior.
 
@@ -42,7 +42,7 @@ scope --version
 
 ---
 
-## 📋 Uso
+## Uso
 
 Inicializa scope en tu proyecto:
 
@@ -54,7 +54,7 @@ Esto crea `.scope/tasks.json`. El directorio `.scope/` está en `.gitignore` por
 
 ---
 
-## 🛠 Comandos
+## Comandos
 
 | Comando | Descripción |
 |---|---|
@@ -87,7 +87,7 @@ Esto crea `.scope/tasks.json`. El directorio `.scope/` está en `.gitignore` por
 
 ---
 
-## 📖 Ejemplos
+## Ejemplos
 
 ```bash
 # Añadir tareas con metadata
@@ -146,7 +146,7 @@ f430297d | L |            | Actualizar docs
 
 ---
 
-## 🤖 Uso con agentes de IA
+## Uso con agentes de IA
 
 Scope está diseñado para ser operado por agentes como Claude Code. Todas las respuestas en modo `--json` son deterministas:
 
@@ -167,14 +167,14 @@ Si tienes Claude Code, añade `/scope` como comando personalizado global copiand
 
 ---
 
-## 🤝 Contribuciones
+## Contribuciones
 
 1. Haz un fork del repositorio.
 2. Crea una rama (`git checkout -b feature/nueva-funcionalidad`).
 3. Haz commit de tus cambios (`git commit -m 'feat: descripción'`).
 4. Abre un Pull Request.
 
-## 📄 Licencia
+## Licencia
 
 MIT. Consulta el archivo [LICENSE](LICENSE) para más detalles.
 

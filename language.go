@@ -1,7 +1,7 @@
 package main
 
 var LangMap = map[string]string{
-	"HelpTitle":     "🔭 Scope — Git-like CLI Task Manager",
+	"HelpTitle":     "Scope — Git-like CLI Task Manager",
 	"HelpSeparator": "------------------------------------------------------------",
 	"HelpInit":      "Initialize scope in current directory",
 	"HelpAdd":       "Add task: scope add 'desc' [-p high|medium|low] [-d DATE] [+tag]",
@@ -23,13 +23,13 @@ var LangMap = map[string]string{
 	"ErrTaskNotFound": "Task with ID/prefix '%s' not found.",
 
 	"MsgAlreadyInit": "Scope is already initialized here.",
-	"MsgInitSuccess": "Scope repository initialized. 🔭",
+	"MsgInitSuccess": "Scope repository initialized.",
 	"MsgTaskAdded":   "Task added: [%s] %s %s",
-	"MsgTaskDone":    "✅ Task [%s] marked as done on %s.",
-	"MsgTaskUndo":    "↩️  Task [%s] returned to pending.",
-	"MsgTaskRemoved": "🗑️  Task [%s] permanently removed.",
-	"MsgTaskEdited":  "✏️  Task [%s] updated.",
-	"MsgNoPending":   "No pending tasks. Scope is clean. 🎉",
+	"MsgTaskDone":    "Task [%s] marked as done on %s.",
+	"MsgTaskUndo":    "Task [%s] returned to pending.",
+	"MsgTaskRemoved": "Task [%s] permanently removed.",
+	"MsgTaskEdited":  "Task [%s] updated.",
+	"MsgNoPending":   "No pending tasks.",
 	"MsgListTitle":   "PENDING TASKS",
 	"MsgLogTitle":    "PROJECT LOG",
 	"MsgLogNoTasks":  "Log is empty.",
@@ -38,7 +38,7 @@ var LangMap = map[string]string{
 	"StatusDone":        "Done:",
 	"StatusPending":     "Pending:",
 	"StatusProgress":    "Progress:",
-	"StatusStartPrompt": "🎯 No tasks yet. Start with 'scope add'.",
-	"StatusPendingEmoji": "🟡",
-	"StatusDoneEmoji":    "✅",
+	"StatusStartPrompt": "No tasks yet. Start with 'scope add'.",
+	"StatusPendingEmoji": "[ ]",
+	"StatusDoneEmoji":    "[x]",
 }
