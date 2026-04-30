@@ -34,6 +34,14 @@ func LoadTasks() ([]Task, error) {
 		return nil, err
 	}
 	var tasks []Task
-	err = json.Unmarshal(data, &tasks)
-	return tasks, err
+	if err = json.Unmarshal(data, &tasks); err != nil {
+		return nil, err
+	}
+	// Normalize zero-value completed_at from older schema to nil.
+	for i := range tasks {
+		if tasks[i].CompletedAt != nil && tasks[i].CompletedAt.IsZero() {
+			tasks[i].CompletedAt = nil
+		}
+	}
+	return tasks, nil
 }
