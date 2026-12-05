@@ -19,7 +19,11 @@ Use scope proactively in these situations:
 - The user asks "what's left?", "where were we?", or "continue where you left off" — run `scope status --json` and `scope next --json` first.
 - You are about to make changes across **multiple files or systems** — track each concern as a separate task.
 - The user asks you to "plan" something — add the plan as scope tasks instead of just listing it in text.
-- You finish a unit of work — immediately mark it done before moving to the next.
+- You begin a unit of work — run `scope start <ID>` so the human watching sees what you are on.
+- You make a decision, hit a blocker, or learn something the human should know — `scope note <ID> '...'`.
+- You finish a unit of work — immediately mark it done (with a one-line summary) before moving to the next.
+
+**The human follows your progress live** (`scope watch`, `scope serve`, or the Claude Code status line). Keeping `start` / `note` / `done` current is what makes that view useful — treat it as reporting, not bookkeeping.
 
 Do **not** use scope for trivial one-shot tasks (single file edit, quick answer, single command).
 
@@ -55,10 +59,16 @@ Parse stdout as JSON after confirming exit code is 0. Never parse human-mode out
   "id": "a3f9c12b",
   "description": "Implement OAuth token refresh",
   "done": false,
+  "in_progress": true,
   "tags": ["+auth", "@backend"],
   "priority": "high",
   "due_date": "2026-05-10T23:59:59-03:00",
+  "parent": "7c01d2e4",
+  "notes": [
+    {"text": "Refresh handler done, writing tests", "actor": "claude", "created_at": "2026-04-30T10:40:00-03:00"}
+  ],
   "created_at": "2026-04-30T10:00:00-03:00",
+  "started_at": "2026-04-30T10:05:00-03:00",
   "completed_at": "2026-04-30T11:30:00-03:00"
 }
 ```
@@ -66,6 +76,9 @@ Parse stdout as JSON after confirming exit code is 0. Never parse human-mode out
 - `priority`: `"high"` | `"medium"` | `"low"` | `""` (omitted if unset)
 - `due_date`: omitted if not set
 - `completed_at`: omitted if task is pending
+- `in_progress` / `started_at`: present only while the task is being worked on
+- `parent`: full ID of the parent task, omitted for top-level tasks
+- `notes`: omitted if none; `actor` is `claude` inside Claude Code, `human` otherwise (override with `$SCOPE_ACTOR`)
 - `tags`: `[]` or `null` if none
 
 ### Status object shape
@@ -75,6 +88,7 @@ Parse stdout as JSON after confirming exit code is 0. Never parse human-mode out
   "total": 8,
   "done": 3,
   "pending": 5,
+  "in_progress": 1,
   "high_priority_pending": 2,
   "overdue": 1,
   "progress_pct": 37.5
@@ -92,6 +106,15 @@ scope add 'description' -p high -d 2026-05-10 +tag @context --json
 ```
 Returns the new task object. Priority: `high` | `medium` | `low`. Date: `YYYY-MM-DD`, `today`, `tomorrow`.
 
+### Subtasks
+```bash
+scope add 'Implement auth' -p high --json                 # parent
+scope add 'Audit middleware' --parent <PARENT-ID> --json  # child
+scope edit <ID> --parent <OTHER-ID> --json                # re-parent
+scope edit <ID> --clear-parent --json                     # make top-level
+```
+Use a parent task per goal and subtasks per step: the human sees "Implement auth (2/5)". `rm` refuses to delete a task that still has subtasks; cycles are rejected.
+
 ### List pending tasks (sorted by priority → due date)
 ```bash
 scope list --json
@@ -106,13 +129,28 @@ Returns a JSON array. Empty result is `[]`, not an error.
 ```bash
 scope next --json
 ```
-Returns the single highest-priority pending task, or `null` if none. Use this at the start of each work unit to decide what to do next.
+Returns the task to work on, or `null` if none: an **in-progress** task first (so you resume what you started), otherwise the highest-priority pending task. Parents with open subtasks are skipped, so it always points at a concrete step.
+
+### Start / pause work
+```bash
+scope start <ID-prefix> --json
+scope start <ID-prefix> 'Approach: patch the middleware, not the router' --json   # with a note
+scope stop <ID-prefix> 'Blocked: waiting for API credentials' --json              # pause, with reason
+```
+`start` sets `in_progress: true` and `started_at`. Starting a done task is an error (`undo` it first). `stop` returns it to plain pending.
+
+### Leave a note
+```bash
+scope note <ID-prefix> 'Chose JWT rotation over sliding sessions: simpler revocation' --json
+```
+Returns the task. Notes are shown to the human in `show`, `watch`, `serve` and the activity feed — use them for decisions, blockers and findings, not for every tiny step.
 
 ### Mark a task complete
 ```bash
 scope done <ID-prefix> --json
+scope done <ID-prefix> 'Added refresh endpoint + 6 tests' --json   # with a closing summary (recommended)
 ```
-Returns the updated task with `completed_at` set. The ID prefix can be as short as needed to be unambiguous (e.g., `a3f` for `a3f9c12b`).
+Returns the updated task with `completed_at` set and `in_progress` cleared. The ID prefix can be as short as needed to be unambiguous (e.g., `a3f` for `a3f9c12b`).
 
 ### Edit a task
 ```bash
@@ -132,7 +170,7 @@ Returns the task with pretty-printed JSON. Useful to verify a task before acting
 ```bash
 scope search 'oauth' --json
 ```
-Searches descriptions and tags. Returns array of matching tasks (pending and done).
+Searches descriptions, tags and notes. Returns array of matching tasks (pending and done).
 
 ### Remove a task permanently
 ```bash
@@ -152,6 +190,14 @@ scope log --json
 ```
 Returns all tasks regardless of status.
 
+### Activity feed
+```bash
+scope activity --json               # last 20 events
+scope activity --since 2h --json    # also: 30m, 3d, YYYY-MM-DD
+scope activity -n 0 --json          # everything
+```
+Returns `[{"ts","actor","action","task_id","task","detail"}]`, oldest first. Actions: `add`, `start`, `stop`, `note`, `done`, `undo`, `edit`, `rm`. Useful when resuming: "what happened since I last looked?".
+
 ### Project summary
 ```bash
 scope status --json
@@ -168,32 +214,38 @@ Returns aggregate counts. Check `overdue` and `high_priority_pending` to surface
 # 1. Ensure scope is ready
 scope status --json
 
-# 2. Decompose the work — add one task per logical unit
-scope add 'Audit existing auth middleware' -p high +auth --json
-scope add 'Design new token refresh flow' -p high +auth --json
-scope add 'Implement refresh endpoint' -p high +auth --json
-scope add 'Update integration tests' -p medium +tests --json
-scope add 'Update documentation' -p low --json
+# 2. Decompose the work — one parent for the goal, one subtask per logical unit
+scope add 'Token refresh for auth' -p high +auth --json          # -> id P
+scope add 'Audit existing auth middleware' --parent P --json
+scope add 'Design new token refresh flow' --parent P --json
+scope add 'Implement refresh endpoint' --parent P --json
+scope add 'Update integration tests' --parent P +tests --json
 
-# 3. Get the first task
+# 3. Get the first task and mark it started
 scope next --json
+scope start <ID> --json
 ```
 
 ### During work
 
 ```bash
 # Before starting each unit:
-scope next --json          # confirms what to work on next
+scope next --json                          # confirms what to work on next
+scope start <ID> --json                    # the human now sees it as "in progress"
+
+# When something worth knowing happens:
+scope note <ID> 'Found a race in token cache; fixing it here' --json
 
 # After completing each unit:
-scope done <ID> --json     # mark it immediately, before starting the next
+scope done <ID> 'One-line summary of what changed' --json   # immediately, before the next
 ```
 
 ### Resuming interrupted work
 
 ```bash
 scope status --json        # understand overall state
-scope next --json          # get the highest-priority remaining task
+scope activity --since 1d --json   # what happened recently, and who did it
+scope next --json          # returns the in-progress task if one was interrupted
 scope list --json          # see all pending tasks if context is needed
 ```
 
@@ -208,8 +260,8 @@ scope rm <ID> --json
 scope add 'Part A of former task' -p high --json
 scope add 'Part B of former task' -p medium --json
 
-# Block on external dependency — add a note:
-scope edit <ID> 'Waiting for API credentials from team' --json
+# Block on external dependency — pause with a reason:
+scope stop <ID> 'Waiting for API credentials from team' --json
 ```
 
 ---

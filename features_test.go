@@ -1,0 +1,280 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// inTempScope runs the test inside a fresh, initialized scope directory.
+func inTempScope(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := InitScope(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateTasks_concurrentWritersLoseNothing(t *testing.T) {
+	inTempScope(t)
+	const n = 40
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			err := UpdateTasks(func(tasks []Task) ([]Task, []Event, error) {
+				task := Task{ID: fmt.Sprintf("%08d", i), Description: "t", CreatedAt: time.Now()}
+				return append(tasks, task), []Event{newEvent("add", task, "")}, nil
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	tasks, err := LoadTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != n {
+		t.Errorf("expected %d tasks, got %d", n, len(tasks))
+	}
+	events, _ := LoadEvents(time.Time{}, 0)
+	if len(events) != n {
+		t.Errorf("expected %d events, got %d", n, len(events))
+	}
+	entries, _ := os.ReadDir(DataDir)
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Errorf("leftover temp file %s", e.Name())
+		}
+	}
+}
+
+func TestUpdateTasks_errorWritesNothing(t *testing.T) {
+	inTempScope(t)
+	err := UpdateTasks(func(tasks []Task) ([]Task, []Event, error) {
+		return append(tasks, Task{ID: "x"}), []Event{{Action: "add"}}, fmt.Errorf("boom")
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	tasks, _ := LoadTasks()
+	events, _ := LoadEvents(time.Time{}, 0)
+	if len(tasks) != 0 || len(events) != 0 {
+		t.Errorf("nothing should be written on error, got %d tasks, %d events", len(tasks), len(events))
+	}
+}
+
+func TestNextTask_prefersInProgressThenLeaves(t *testing.T) {
+	now := time.Now()
+	parent := Task{ID: "p", Priority: "high", CreatedAt: now}
+	child := Task{ID: "c", ParentID: "p", Priority: "low", CreatedAt: now}
+	other := Task{ID: "o", Priority: "medium", CreatedAt: now}
+
+	if got := nextTask([]Task{parent, child, other}); got == nil || got.ID != "o" {
+		t.Errorf("parent with open children must be skipped; want o, got %+v", got)
+	}
+	child.InProgress = true
+	if got := nextTask([]Task{parent, child, other}); got == nil || got.ID != "c" {
+		t.Errorf("in-progress task should come first; want c, got %+v", got)
+	}
+	child.Done, child.InProgress = true, false
+	if got := nextTask([]Task{parent, child, other}); got == nil || got.ID != "p" {
+		t.Errorf("parent becomes eligible once children are done; want p, got %+v", got)
+	}
+	if got := nextTask([]Task{{ID: "d", Done: true}}); got != nil {
+		t.Errorf("expected nil when all done, got %+v", got)
+	}
+}
+
+func TestCreatesCycle(t *testing.T) {
+	tasks := []Task{{ID: "a"}, {ID: "b", ParentID: "a"}, {ID: "c", ParentID: "b"}}
+	if !createsCycle(tasks, "a", "c") {
+		t.Error("a under c (its grandchild) is a cycle")
+	}
+	if !createsCycle(tasks, "a", "a") {
+		t.Error("self-parent is a cycle")
+	}
+	if createsCycle(tasks, "c", "a") {
+		t.Error("c under a is fine")
+	}
+}
+
+func TestOrderedTree(t *testing.T) {
+	now := time.Now()
+	tasks := []Task{
+		{ID: "child", ParentID: "root", CreatedAt: now},
+		{ID: "root", Priority: "low", CreatedAt: now},
+		{ID: "top", Priority: "high", CreatedAt: now},
+		{ID: "orphan", ParentID: "missing", CreatedAt: now},
+		{ID: "loop1", ParentID: "loop2", CreatedAt: now},
+		{ID: "loop2", ParentID: "loop1", CreatedAt: now},
+	}
+	rows := orderedTree(tasks)
+	if len(rows) != len(tasks) {
+		t.Fatalf("every task must appear exactly once, got %d rows", len(rows))
+	}
+	pos := map[string]int{}
+	for i, r := range rows {
+		pos[r.Task.ID] = i
+		if r.Task.ID == "child" && r.Depth != 1 {
+			t.Errorf("child depth = %d, want 1", r.Depth)
+		}
+	}
+	if pos["top"] > pos["root"] || pos["child"] != pos["root"]+1 {
+		t.Errorf("unexpected order: %v", pos)
+	}
+}
+
+func TestParseSince(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.Local)
+	cases := map[string]time.Time{
+		"2h":         now.Add(-2 * time.Hour),
+		"30m":        now.Add(-30 * time.Minute),
+		"3d":         now.AddDate(0, 0, -3),
+		"2026-12-01": time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local),
+	}
+	for in, want := range cases {
+		got, err := parseSince(in, now)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("parseSince(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	if _, err := parseSince("yesterday-ish", now); err == nil {
+		t.Error("expected error for garbage input")
+	}
+}
+
+func TestLoadEvents_filtersAndSkipsBadLines(t *testing.T) {
+	inTempScope(t)
+	base := time.Now().Add(-time.Hour)
+	var evs []Event
+	for i := 0; i < 5; i++ {
+		evs = append(evs, Event{Time: base.Add(time.Duration(i) * 10 * time.Minute), Action: "add", TaskID: fmt.Sprint(i)})
+	}
+	if err := appendEvents(evs); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := os.OpenFile(EventsFile, os.O_APPEND|os.O_WRONLY, 0644)
+	f.WriteString("not json\n")
+	f.Close()
+
+	all, _ := LoadEvents(time.Time{}, 0)
+	if len(all) != 5 {
+		t.Errorf("want 5 events, got %d", len(all))
+	}
+	last2, _ := LoadEvents(time.Time{}, 2)
+	if len(last2) != 2 || last2[1].TaskID != "4" {
+		t.Errorf("limit should keep the newest events, got %+v", last2)
+	}
+	recent, _ := LoadEvents(base.Add(25*time.Minute), 0)
+	if len(recent) != 2 {
+		t.Errorf("since filter: want 2, got %d", len(recent))
+	}
+}
+
+func TestCurrentActor(t *testing.T) {
+	t.Setenv("SCOPE_ACTOR", "")
+	t.Setenv("CLAUDECODE", "1")
+	if a := currentActor(); a != "claude" {
+		t.Errorf("inside Claude Code want claude, got %s", a)
+	}
+	t.Setenv("CLAUDECODE", "")
+	if a := currentActor(); a != "human" {
+		t.Errorf("want human, got %s", a)
+	}
+	t.Setenv("SCOPE_ACTOR", "ci-bot")
+	if a := currentActor(); a != "ci-bot" {
+		t.Errorf("SCOPE_ACTOR should win, got %s", a)
+	}
+}
+
+func sampleDash() dashData {
+	now := time.Now()
+	started := now.Add(-12 * time.Minute)
+	done := now.Add(-5 * time.Minute)
+	tasks := []Task{
+		{ID: "aaaaaaaa", Description: strings.Repeat("very long description ", 10), Priority: "high", CreatedAt: now},
+		{ID: "bbbbbbbb", Description: "Subtask in progress", ParentID: "aaaaaaaa", InProgress: true, StartedAt: &started,
+			Notes: []Note{{Text: strings.Repeat("a long note ", 20), Actor: "claude", CreatedAt: now}}, CreatedAt: now},
+		{ID: "cccccccc", Description: "Finished", Done: true, CompletedAt: &done, CreatedAt: now},
+	}
+	for i := 0; i < 30; i++ {
+		tasks = append(tasks, Task{ID: fmt.Sprintf("d%07d", i), Description: "filler task", CreatedAt: now})
+	}
+	var events []Event
+	for i := 0; i < 20; i++ {
+		events = append(events, Event{Time: now, Actor: "claude", Action: "add", TaskID: "x", Task: "something", Detail: strings.Repeat("detail ", 30)})
+	}
+	return dashData{Project: "demo", Tasks: tasks, Events: events, Now: now}
+}
+
+func TestRenderDashboard_fitsTerminal(t *testing.T) {
+	// Tests run without a TTY, so termenv emits no ANSI codes and rune counts
+	// equal visible widths.
+	d := sampleDash()
+	for _, size := range [][2]int{{120, 40}, {80, 24}, {40, 12}, {30, 8}} {
+		w, h := size[0], size[1]
+		lines := renderDashboard(d, w, h)
+		if len(lines) != h {
+			t.Errorf("%dx%d: got %d lines, want exactly %d", w, h, len(lines), h)
+		}
+		for i, l := range lines {
+			if runeLen(l) > w {
+				t.Errorf("%dx%d: line %d is %d wide: %q", w, h, i, runeLen(l), l)
+			}
+		}
+	}
+	out := strings.Join(renderDashboard(d, 120, 40), "\n")
+	for _, want := range []string{"IN PROGRESS", "Subtask in progress", "PLAN", "RECENTLY DONE", "ACTIVITY", "more open tasks"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+}
+
+func TestStatuslineText(t *testing.T) {
+	now := time.Now()
+	tasks := []Task{
+		{ID: "a", Description: "Write the parser", InProgress: true, CreatedAt: now},
+		{ID: "b", Description: "Ship", Done: true, CreatedAt: now},
+	}
+	got := statuslineText(tasks, now, false)
+	if got != "scope 1/2 ▶ Write the parser" {
+		t.Errorf("got %q", got)
+	}
+	tasks[0].InProgress = false
+	if got := statuslineText(tasks, now, false); got != "scope 1/2 next: Write the parser" {
+		t.Errorf("got %q", got)
+	}
+	tasks[0].Done = true
+	if got := statuslineText(tasks, now, false); got != "scope 2/2 ✓ all done" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDashboardMux_rejectsForeignHost(t *testing.T) {
+	inTempScope(t)
+	h := dashboardMux(true)
+	for host, want := range map[string]int{
+		"127.0.0.1:7420":   http.StatusOK,
+		"localhost:7420":   http.StatusOK,
+		"[::1]:7420":       http.StatusOK,
+		"evil.example.com": http.StatusForbidden,
+	} {
+		req := httptest.NewRequest("GET", "/api/state", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("Host %s: got %d, want %d", host, rec.Code, want)
+		}
+	}
+}

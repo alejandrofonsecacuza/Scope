@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ var colorHigh = p.Color("#FF4444")
 var colorMedium = p.Color("#FFD700")
 var colorLow = p.Color("#888888")
 var colorOverdue = p.Color("#FF0000")
+var colorActive = p.Color("#5FAFFF")
 
 var priorityOrder = map[string]int{"high": 0, "medium": 1, "low": 2, "": 3}
 
@@ -35,12 +37,20 @@ func main() {
 	switch os.Args[1] {
 	case "-v", "--version":
 		fmt.Printf("scope v%s\n", version)
+	case "-h", "--help", "help":
+		printHelp()
 	case "init":
 		handleInit()
 	case "add":
 		handleAdd(os.Args[2:])
 	case "list":
 		handleList(os.Args[2:])
+	case "start":
+		handleStart(os.Args[2:])
+	case "stop":
+		handleStop(os.Args[2:])
+	case "note":
+		handleNote(os.Args[2:])
 	case "done":
 		handleDone(os.Args[2:])
 	case "undo":
@@ -57,8 +67,16 @@ func main() {
 		handleSearch(os.Args[2:])
 	case "log":
 		handleLog(os.Args[2:])
+	case "activity":
+		handleActivity(os.Args[2:])
 	case "status":
 		handleStatus(os.Args[2:])
+	case "watch":
+		handleWatch(os.Args[2:])
+	case "serve":
+		handleServe(os.Args[2:])
+	case "statusline":
+		handleStatusline(os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, LangMap["ErrUnknownCmd"], os.Args[1])
 		printHelp()
@@ -73,7 +91,10 @@ func printHelp() {
 		{"scope init", LangMap["HelpInit"]},
 		{"scope add 'desc' [opts]", LangMap["HelpAdd"]},
 		{"scope list [filters]", LangMap["HelpList"]},
-		{"scope done <ID>", LangMap["HelpDone"]},
+		{"scope start <ID> ['note']", LangMap["HelpStart"]},
+		{"scope stop <ID> ['note']", LangMap["HelpStop"]},
+		{"scope note <ID> 'text'", LangMap["HelpNote"]},
+		{"scope done <ID> ['note']", LangMap["HelpDone"]},
 		{"scope undo <ID>", LangMap["HelpUndo"]},
 		{"scope rm <ID>", LangMap["HelpRemove"]},
 		{"scope edit <ID> [opts]", LangMap["HelpEdit"]},
@@ -81,21 +102,26 @@ func printHelp() {
 		{"scope next", LangMap["HelpNext"]},
 		{"scope search <query>", LangMap["HelpSearch"]},
 		{"scope log", LangMap["HelpLog"]},
+		{"scope activity [opts]", LangMap["HelpActivity"]},
 		{"scope status", LangMap["HelpStatus"]},
+		{"scope watch", LangMap["HelpWatch"]},
+		{"scope serve [--port N]", LangMap["HelpServe"]},
+		{"scope statusline", LangMap["HelpStatusline"]},
 	}
 	for _, c := range cmds {
-		fmt.Printf("  %-28s %s\n", p.String(c[0]).Bold().String(), c[1])
+		fmt.Printf("  %s %s\n", p.String(fmt.Sprintf("%-27s", c[0])).Bold().String(), c[1])
 	}
 	fmt.Println()
-	fmt.Println(p.String("Flags (available on most commands):").Bold().String())
-	fmt.Println("  -p high|medium|low     Set or filter by priority")
-	fmt.Println("  -d YYYY-MM-DD|today|tomorrow  Set due date")
-	fmt.Println("  +tag  @context         Tag or context marker")
-	fmt.Println("  --json                 Machine-readable output (no ANSI)")
-	fmt.Println("  --all                  Include completed tasks (list, log)")
-	fmt.Println("  --overdue              Show only overdue tasks (list)")
-	fmt.Println("  --clear-due            Remove due date (edit)")
-	fmt.Println("  --clear-priority       Remove priority (edit)")
+	fmt.Println(p.String("Flags:").Bold().String())
+	fmt.Println("  -p high|medium|low             Set or filter by priority (add, edit, list)")
+	fmt.Println("  -d YYYY-MM-DD|today|tomorrow   Set due date (add, edit)")
+	fmt.Println("  +tag  @context                 Tag or context marker (add, edit, list)")
+	fmt.Println("  --parent <ID>                  Make it a subtask of <ID> (add, edit)")
+	fmt.Println("  --json                         Machine-readable output (no ANSI)")
+	fmt.Println("  --all                          Include completed tasks (list, log)")
+	fmt.Println("  --overdue                      Show only overdue tasks (list)")
+	fmt.Println("  --clear-due / --clear-priority / --clear-parent   Remove a field (edit)")
+	fmt.Println("  -n N  --since 2h|3d|DATE       Limit the activity feed (activity)")
 	fmt.Println(LangMap["HelpSeparator"])
 }
 
@@ -127,6 +153,10 @@ func extractBoolFlag(args []string, flag string) (bool, []string) {
 		}
 	}
 	return found, out
+}
+
+func isTagArg(a string) bool {
+	return strings.HasPrefix(a, "+") || strings.HasPrefix(a, "@")
 }
 
 func parseDueDate(s string) (*time.Time, error) {
@@ -172,6 +202,7 @@ func priorityLabel(pr string) string {
 	return strings.ToUpper(pr[:1])
 }
 
+// sortTasks sorts in place and returns the slice.
 func sortTasks(tasks []Task) []Task {
 	sort.SliceStable(tasks, func(i, j int) bool {
 		pi, pj := priorityOrder[tasks[i].Priority], priorityOrder[tasks[j].Priority]
@@ -225,6 +256,17 @@ func die(asJSON bool, msg string) {
 	os.Exit(1)
 }
 
+func requireInit(asJSON bool) {
+	if !CheckInit() {
+		die(asJSON, LangMap["ErrNotInit"])
+	}
+}
+
+func printJSON(v interface{}) {
+	data, _ := json.Marshal(v)
+	fmt.Println(string(data))
+}
+
 func mustLoadTasks(asJSON bool) []Task {
 	tasks, err := LoadTasks()
 	if err != nil {
@@ -233,9 +275,11 @@ func mustLoadTasks(asJSON bool) []Task {
 	return tasks
 }
 
-func mustSaveTasks(tasks []Task, asJSON bool) {
-	if err := SaveTasks(tasks); err != nil {
-		die(asJSON, "saving tasks: "+err.Error())
+// mutate runs fn as a locked read-modify-write (see UpdateTasks) and exits
+// with an error message if it fails.
+func mutate(asJSON bool, fn func(tasks []Task) ([]Task, []Event, error)) {
+	if err := UpdateTasks(fn); err != nil {
+		die(asJSON, err.Error())
 	}
 }
 
@@ -277,12 +321,11 @@ func handleInit() {
 }
 
 func handleAdd(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	priorityVal, args := extractFlag(args, "-p")
 	dueDateStr, args := extractFlag(args, "-d")
+	parentRef, args := extractFlag(args, "--parent")
 
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingDesc"])
@@ -303,14 +346,13 @@ func handleAdd(args []string) {
 	description := args[0]
 	var tags []string
 	for _, arg := range args[1:] {
-		if strings.HasPrefix(arg, "+") || strings.HasPrefix(arg, "@") {
+		if isTagArg(arg) {
 			tags = append(tags, arg)
 		} else {
 			description += " " + arg
 		}
 	}
 
-	tasks := mustLoadTasks(asJSON)
 	newTask := Task{
 		ID:          uuid.New().String()[:8],
 		Description: description,
@@ -319,12 +361,23 @@ func handleAdd(args []string) {
 		DueDate:     dueDate,
 		CreatedAt:   time.Now(),
 	}
-	tasks = append(tasks, newTask)
-	mustSaveTasks(tasks, asJSON)
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		if parentRef != "" {
+			pidx, err := findTaskIndex(tasks, parentRef)
+			if err != nil {
+				return nil, nil, fmt.Errorf("parent: %w", err)
+			}
+			newTask.ParentID = tasks[pidx].ID
+		}
+		detail := ""
+		if newTask.ParentID != "" {
+			detail = "subtask of " + newTask.ParentID
+		}
+		return append(tasks, newTask), []Event{newEvent("add", newTask, detail)}, nil
+	})
 
 	if asJSON {
-		data, _ := json.Marshal(newTask)
-		fmt.Println(string(data))
+		printJSON(newTask)
 		return
 	}
 	tagStr := p.String(strings.Join(tags, " ")).Foreground(colorTag).String()
@@ -332,17 +385,15 @@ func handleAdd(args []string) {
 }
 
 func handleList(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	showAll, args := extractBoolFlag(args, "--all")
 	overdueOnly, args := extractBoolFlag(args, "--overdue")
 	filterPriority, args := extractFlag(args, "-p")
 
 	var filterTags []string
 	for _, a := range args {
-		if strings.HasPrefix(a, "+") || strings.HasPrefix(a, "@") {
+		if isTagArg(a) {
 			filterTags = append(filterTags, a)
 		}
 	}
@@ -361,142 +412,290 @@ func handleList(args []string) {
 		if overdueOnly && (t.DueDate == nil || !t.DueDate.Before(now)) {
 			continue
 		}
-		if len(filterTags) > 0 {
-			matched := false
-			for _, ft := range filterTags {
-				for _, tt := range t.Tags {
-					if tt == ft {
-						matched = true
-						break
-					}
-				}
-				if matched {
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
+		if len(filterTags) > 0 && !hasAnyTag(t, filterTags) {
+			continue
 		}
 		filtered = append(filtered, t)
 	}
-	filtered = sortTasks(filtered)
 
 	if asJSON {
 		if filtered == nil {
 			filtered = []Task{}
 		}
-		data, _ := json.Marshal(filtered)
-		fmt.Println(string(data))
+		printJSON(sortTasks(filtered))
 		return
 	}
 
-	fmt.Println(p.String("\n"+LangMap["MsgListTitle"]).Bold().String())
+	fmt.Println(p.String("\n" + LangMap["MsgListTitle"]).Bold().String())
 	fmt.Println("ID       | P | DUE        | TASK")
 	fmt.Println("---------|---|------------|--------------------------------")
 	if len(filtered) == 0 {
 		fmt.Println(" " + LangMap["MsgNoPending"])
 	}
-	for _, t := range filtered {
+	for _, row := range orderedTree(filtered) {
+		t := row.Task
 		idStr := p.String(t.ID).Foreground(colorID).Bold().String()
 		pStr := p.String(priorityLabel(t.Priority)).Foreground(priorityColor(t.Priority)).String()
 		dueStr := dueDateDisplay(t.DueDate)
+
+		prefix := ""
+		if row.Depth > 0 {
+			prefix = strings.Repeat("  ", row.Depth-1) + "└ "
+		}
+		marker := ""
 		taskColor := colorPending
-		if t.Done {
+		switch t.State() {
+		case "done":
 			taskColor = colorDone
+			marker = p.String("✓ ").Foreground(colorDone).String()
+		case "in_progress":
+			taskColor = colorActive
+			marker = p.String("▶ ").Foreground(colorActive).Bold().String()
+		}
+		progress := ""
+		if d, n := subtaskProgress(tasks, t.ID); n > 0 {
+			progress = p.String(fmt.Sprintf(" (%d/%d)", d, n)).Foreground(colorTag).String()
 		}
 		tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
-		fmt.Printf("%-8s | %s | %s | %s %s\n",
+		fmt.Printf("%-8s | %s | %s | %s%s%s%s %s\n",
 			idStr, pStr, dueStr,
+			prefix, marker,
 			p.String(t.Description).Foreground(taskColor).String(),
-			tagStr)
+			progress, tagStr)
 	}
 	fmt.Println("-------------------------------------------------")
 }
 
-func handleDone(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
+func hasAnyTag(t Task, tags []string) bool {
+	for _, ft := range tags {
+		for _, tt := range t.Tags {
+			if tt == ft {
+				return true
+			}
+		}
 	}
+	return false
+}
+
+// idAndNote splits "<ID> [free text...]" into the ID and the optional text.
+func idAndNote(args []string) (string, string) {
+	return args[0], strings.TrimSpace(strings.Join(args[1:], " "))
+}
+
+// addNote appends a note to t (no-op for empty text).
+func addNote(t *Task, text string, now time.Time) {
+	if text == "" {
+		return
+	}
+	t.Notes = append(t.Notes, Note{Text: text, Actor: currentActor(), CreatedAt: now})
+}
+
+func handleStart(args []string) {
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingID"])
 	}
-	tasks := mustLoadTasks(asJSON)
-	idx, err := findTaskIndex(tasks, args[0])
-	if err != nil {
-		die(asJSON, err.Error())
-	}
-	now := time.Now()
-	tasks[idx].Done = true
-	tasks[idx].CompletedAt = &now
-	mustSaveTasks(tasks, asJSON)
+	ref, note := idAndNote(args)
+	var result Task
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		t := &tasks[idx]
+		if t.Done {
+			return nil, nil, fmt.Errorf(LangMap["ErrTaskIsDone"], t.ID)
+		}
+		now := time.Now()
+		var events []Event
+		if !t.InProgress {
+			t.InProgress = true
+			t.StartedAt = &now
+			events = append(events, newEvent("start", *t, note))
+		} else if note != "" {
+			events = append(events, newEvent("note", *t, note))
+		}
+		addNote(t, note, now)
+		result = *t
+		return tasks, events, nil
+	})
 	if asJSON {
-		data, _ := json.Marshal(tasks[idx])
-		fmt.Println(string(data))
+		printJSON(result)
+		return
+	}
+	fmt.Printf(LangMap["MsgTaskStarted"]+"\n", result.ID, result.Description)
+}
+
+func handleStop(args []string) {
+	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
+	if len(args) == 0 {
+		die(asJSON, LangMap["ErrMissingID"])
+	}
+	ref, note := idAndNote(args)
+	var result Task
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		t := &tasks[idx]
+		now := time.Now()
+		var events []Event
+		if t.InProgress {
+			t.InProgress = false
+			t.StartedAt = nil
+			events = append(events, newEvent("stop", *t, note))
+		} else if note != "" {
+			events = append(events, newEvent("note", *t, note))
+		}
+		addNote(t, note, now)
+		result = *t
+		return tasks, events, nil
+	})
+	if asJSON {
+		printJSON(result)
+		return
+	}
+	fmt.Printf(LangMap["MsgTaskStopped"]+"\n", result.ID)
+}
+
+func handleNote(args []string) {
+	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
+	if len(args) == 0 {
+		die(asJSON, LangMap["ErrMissingID"])
+	}
+	ref, note := idAndNote(args)
+	if note == "" {
+		die(asJSON, LangMap["ErrMissingNote"])
+	}
+	var result Task
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		addNote(&tasks[idx], note, time.Now())
+		result = tasks[idx]
+		return tasks, []Event{newEvent("note", tasks[idx], note)}, nil
+	})
+	if asJSON {
+		printJSON(result)
+		return
+	}
+	fmt.Printf(LangMap["MsgNoteAdded"]+"\n", result.ID)
+}
+
+func handleDone(args []string) {
+	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
+	if len(args) == 0 {
+		die(asJSON, LangMap["ErrMissingID"])
+	}
+	ref, note := idAndNote(args)
+	var result Task
+	now := time.Now()
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		t := &tasks[idx]
+		var events []Event
+		if !t.Done {
+			t.Done = true
+			t.InProgress = false
+			t.CompletedAt = &now
+			events = append(events, newEvent("done", *t, note))
+		} else if note != "" {
+			events = append(events, newEvent("note", *t, note))
+		}
+		addNote(t, note, now)
+		result = *t
+		return tasks, events, nil
+	})
+	if asJSON {
+		printJSON(result)
 		return
 	}
 	dateStr := p.String(now.Format("02 Jan 06")).Foreground(colorDone).String()
-	fmt.Printf(LangMap["MsgTaskDone"]+"\n", tasks[idx].ID, dateStr)
+	fmt.Printf(LangMap["MsgTaskDone"]+"\n", result.ID, dateStr)
 }
 
 func handleUndo(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingID"])
 	}
-	tasks := mustLoadTasks(asJSON)
-	idx, err := findTaskIndex(tasks, args[0])
-	if err != nil {
-		die(asJSON, err.Error())
-	}
-	tasks[idx].Done = false
-	tasks[idx].CompletedAt = nil
-	mustSaveTasks(tasks, asJSON)
+	var result Task
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		t := &tasks[idx]
+		var events []Event
+		if t.Done || t.InProgress {
+			events = append(events, newEvent("undo", *t, ""))
+		}
+		t.Done = false
+		t.InProgress = false
+		t.StartedAt = nil
+		t.CompletedAt = nil
+		result = *t
+		return tasks, events, nil
+	})
 	if asJSON {
-		data, _ := json.Marshal(tasks[idx])
-		fmt.Println(string(data))
+		printJSON(result)
 		return
 	}
-	fmt.Printf(LangMap["MsgTaskUndo"]+"\n", tasks[idx].ID)
+	fmt.Printf(LangMap["MsgTaskUndo"]+"\n", result.ID)
 }
 
 func handleRemove(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingID"])
 	}
-	tasks := mustLoadTasks(asJSON)
-	idx, err := findTaskIndex(tasks, args[0])
-	if err != nil {
-		die(asJSON, err.Error())
-	}
-	deleted := tasks[idx]
-	tasks = append(tasks[:idx], tasks[idx+1:]...)
-	mustSaveTasks(tasks, asJSON)
+	var deleted Task
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		deleted = tasks[idx]
+		var kids []string
+		for _, t := range tasks {
+			if t.ParentID == deleted.ID {
+				kids = append(kids, t.ID)
+			}
+		}
+		if len(kids) > 0 {
+			return nil, nil, fmt.Errorf(LangMap["ErrHasSubtasks"], deleted.ID, strings.Join(kids, ", "))
+		}
+		tasks = append(tasks[:idx], tasks[idx+1:]...)
+		return tasks, []Event{newEvent("rm", deleted, "")}, nil
+	})
 	if asJSON {
-		data, _ := json.Marshal(deleted)
-		fmt.Println(string(data))
+		printJSON(deleted)
 		return
 	}
 	fmt.Printf(LangMap["MsgTaskRemoved"]+"\n", deleted.ID)
 }
 
 func handleEdit(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	priorityVal, args := extractFlag(args, "-p")
 	dueDateStr, args := extractFlag(args, "-d")
+	parentRef, args := extractFlag(args, "--parent")
 	clearDue, args := extractBoolFlag(args, "--clear-due")
 	clearPriority, args := extractBoolFlag(args, "--clear-priority")
+	clearParent, args := extractBoolFlag(args, "--clear-parent")
 
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingID"])
@@ -504,62 +703,101 @@ func handleEdit(args []string) {
 	if priorityVal != "" && !isValidPriority(priorityVal) {
 		die(asJSON, fmt.Sprintf("invalid priority '%s': use high, medium, or low", priorityVal))
 	}
+	var dueDate *time.Time
+	if dueDateStr != "" {
+		d, err := parseDueDate(dueDateStr)
+		if err != nil {
+			die(asJSON, err.Error())
+		}
+		dueDate = d
+	}
 
 	partialID := args[0]
-	rest := args[1:]
-
-	tasks := mustLoadTasks(asJSON)
-	idx, err := findTaskIndex(tasks, partialID)
-	if err != nil {
-		die(asJSON, err.Error())
-	}
-
-	if priorityVal != "" {
-		tasks[idx].Priority = priorityVal
-	}
-	if clearPriority {
-		tasks[idx].Priority = ""
-	}
-	if dueDateStr != "" {
-		d, parseErr := parseDueDate(dueDateStr)
-		if parseErr != nil {
-			die(asJSON, parseErr.Error())
-		}
-		tasks[idx].DueDate = d
-	}
-	if clearDue {
-		tasks[idx].DueDate = nil
-	}
-
 	var descParts, newTags []string
-	for _, a := range rest {
-		if strings.HasPrefix(a, "+") || strings.HasPrefix(a, "@") {
+	for _, a := range args[1:] {
+		if isTagArg(a) {
 			newTags = append(newTags, a)
 		} else {
 			descParts = append(descParts, a)
 		}
 	}
-	if len(descParts) > 0 {
-		tasks[idx].Description = strings.Join(descParts, " ")
-	}
-	if len(newTags) > 0 {
-		tasks[idx].Tags = newTags
-	}
 
-	mustSaveTasks(tasks, asJSON)
+	var result Task
+	mutate(asJSON, func(tasks []Task) ([]Task, []Event, error) {
+		idx, err := findTaskIndex(tasks, partialID)
+		if err != nil {
+			return nil, nil, err
+		}
+		t := &tasks[idx]
+		var changes []string
+		if priorityVal != "" {
+			t.Priority = priorityVal
+			changes = append(changes, "priority="+priorityVal)
+		}
+		if clearPriority {
+			t.Priority = ""
+			changes = append(changes, "priority cleared")
+		}
+		if dueDate != nil {
+			t.DueDate = dueDate
+			changes = append(changes, "due="+dueDate.Format("2006-01-02"))
+		}
+		if clearDue {
+			t.DueDate = nil
+			changes = append(changes, "due cleared")
+		}
+		if parentRef != "" {
+			pidx, err := findTaskIndex(tasks, parentRef)
+			if err != nil {
+				return nil, nil, fmt.Errorf("parent: %w", err)
+			}
+			pid := tasks[pidx].ID
+			if createsCycle(tasks, t.ID, pid) {
+				return nil, nil, fmt.Errorf(LangMap["ErrParentCycle"], t.ID, pid)
+			}
+			t.ParentID = pid
+			changes = append(changes, "parent="+pid)
+		}
+		if clearParent {
+			t.ParentID = ""
+			changes = append(changes, "parent cleared")
+		}
+		if len(descParts) > 0 {
+			t.Description = strings.Join(descParts, " ")
+			changes = append(changes, "description")
+		}
+		if len(newTags) > 0 {
+			t.Tags = newTags
+			changes = append(changes, "tags="+strings.Join(newTags, " "))
+		}
+		result = *t
+		var events []Event
+		if len(changes) > 0 {
+			events = append(events, newEvent("edit", *t, strings.Join(changes, ", ")))
+		}
+		return tasks, events, nil
+	})
 	if asJSON {
-		data, _ := json.Marshal(tasks[idx])
-		fmt.Println(string(data))
+		printJSON(result)
 		return
 	}
-	fmt.Printf(LangMap["MsgTaskEdited"]+"\n", tasks[idx].ID)
+	fmt.Printf(LangMap["MsgTaskEdited"]+"\n", result.ID)
+}
+
+func stateMarker(t Task) string {
+	switch t.State() {
+	case "done":
+		return LangMap["StatusDoneEmoji"]
+	case "in_progress":
+		return LangMap["StatusActiveEmoji"]
+	default:
+		return LangMap["StatusPendingEmoji"]
+	}
 }
 
 func handleShow(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingID"])
 	}
@@ -574,11 +812,8 @@ func handleShow(args []string) {
 		fmt.Println(string(data))
 		return
 	}
-	emoji := LangMap["StatusPendingEmoji"]
-	if t.Done {
-		emoji = LangMap["StatusDoneEmoji"]
-	}
-	fmt.Printf("\n%s [%s] %s\n", emoji, p.String(t.ID).Foreground(colorID).Bold().String(), p.String(t.Description).Bold().String())
+	fmt.Printf("\n%s [%s] %s\n", stateMarker(t), p.String(t.ID).Foreground(colorID).Bold().String(), p.String(t.Description).Bold().String())
+	fmt.Printf("  Status    : %s\n", strings.ReplaceAll(t.State(), "_", " "))
 	if t.Priority != "" {
 		fmt.Printf("  Priority  : %s\n", p.String(t.Priority).Foreground(priorityColor(t.Priority)).String())
 	}
@@ -588,27 +823,53 @@ func handleShow(args []string) {
 	if len(t.Tags) > 0 {
 		fmt.Printf("  Tags      : %s\n", p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).String())
 	}
+	if t.ParentID != "" {
+		parent := t.ParentID
+		if pidx, err := findTaskIndex(tasks, t.ParentID); err == nil {
+			parent += " " + tasks[pidx].Description
+		}
+		fmt.Printf("  Parent    : %s\n", parent)
+	}
 	fmt.Printf("  Created   : %s\n", t.CreatedAt.Format("2006-01-02 15:04"))
+	if t.InProgress && t.StartedAt != nil {
+		fmt.Printf("  Started   : %s (%s)\n", t.StartedAt.Format("2006-01-02 15:04"), relTime(*t.StartedAt, time.Now()))
+	}
 	if t.Done && t.CompletedAt != nil {
 		fmt.Printf("  Completed : %s\n", t.CompletedAt.Format("2006-01-02 15:04"))
+	}
+	var kids []Task
+	for _, c := range tasks {
+		if c.ParentID == t.ID {
+			kids = append(kids, c)
+		}
+	}
+	if len(kids) > 0 {
+		d, n := subtaskProgress(tasks, t.ID)
+		fmt.Printf("\n  Subtasks (%d/%d done):\n", d, n)
+		for _, c := range sortTasks(kids) {
+			fmt.Printf("    %s [%s] %s\n", stateMarker(c), p.String(c.ID).Foreground(colorID).String(), c.Description)
+		}
+	}
+	if len(t.Notes) > 0 {
+		fmt.Println("\n  Notes:")
+		for _, n := range t.Notes {
+			who := ""
+			if n.Actor != "" {
+				who = " " + n.Actor
+			}
+			fmt.Printf("    %s%s: %s\n", p.String(n.CreatedAt.Format("2006-01-02 15:04")).Foreground(colorTag).String(), p.String(who).Foreground(colorTag).String(), n.Text)
+		}
 	}
 	fmt.Println()
 }
 
 func handleNext(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, _ := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	tasks := mustLoadTasks(asJSON)
 
-	var pending []Task
-	for _, t := range tasks {
-		if !t.Done {
-			pending = append(pending, t)
-		}
-	}
-	if len(pending) == 0 {
+	next := nextTask(tasks)
+	if next == nil {
 		if asJSON {
 			fmt.Println("null")
 		} else {
@@ -616,8 +877,6 @@ func handleNext(args []string) {
 		}
 		return
 	}
-	pending = sortTasks(pending)
-	next := pending[0]
 	if asJSON {
 		data, _ := json.MarshalIndent(next, "", "  ")
 		fmt.Println(string(data))
@@ -627,20 +886,22 @@ func handleNext(args []string) {
 	tagStr := p.String(strings.Join(next.Tags, " ")).Foreground(colorTag).String()
 	pStr := ""
 	if next.Priority != "" {
-		pStr = p.String("["+next.Priority+"] ").Foreground(priorityColor(next.Priority)).String()
+		pStr = p.String("[" + next.Priority + "] ").Foreground(priorityColor(next.Priority)).String()
 	}
 	dueStr := ""
 	if next.DueDate != nil {
 		dueStr = " " + dueDateDisplay(next.DueDate)
 	}
-	fmt.Printf("\nNext: [%s] %s%s %s%s\n\n", idStr, pStr, p.String(next.Description).Foreground(colorPending).String(), tagStr, dueStr)
+	label := "Next"
+	if next.InProgress {
+		label = "In progress"
+	}
+	fmt.Printf("\n%s: [%s] %s%s %s%s\n\n", label, idStr, pStr, p.String(next.Description).Foreground(colorPending).String(), tagStr, dueStr)
 }
 
 func handleSearch(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
 	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	if len(args) == 0 {
 		die(asJSON, "missing search query")
 	}
@@ -649,15 +910,8 @@ func handleSearch(args []string) {
 
 	var results []Task
 	for _, t := range tasks {
-		if strings.Contains(strings.ToLower(t.Description), query) {
+		if taskMatches(t, query) {
 			results = append(results, t)
-			continue
-		}
-		for _, tag := range t.Tags {
-			if strings.Contains(strings.ToLower(tag), query) {
-				results = append(results, t)
-				break
-			}
 		}
 	}
 
@@ -665,8 +919,7 @@ func handleSearch(args []string) {
 		if results == nil {
 			results = []Task{}
 		}
-		data, _ := json.Marshal(results)
-		fmt.Println(string(data))
+		printJSON(results)
 		return
 	}
 	if len(results) == 0 {
@@ -675,54 +928,67 @@ func handleSearch(args []string) {
 	}
 	fmt.Printf("\n%d result(s) for '%s':\n", len(results), query)
 	for _, t := range results {
-		emoji := LangMap["StatusPendingEmoji"]
-		if t.Done {
-			emoji = LangMap["StatusDoneEmoji"]
-		}
 		tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).String()
-		fmt.Printf("  %s [%s] %s %s\n", emoji, p.String(t.ID).Foreground(colorID).Bold().String(), t.Description, tagStr)
+		fmt.Printf("  %s [%s] %s %s\n", stateMarker(t), p.String(t.ID).Foreground(colorID).Bold().String(), t.Description, tagStr)
 	}
 	fmt.Println()
 }
 
-func handleLog(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
+// taskMatches does a case-insensitive substring match over description, tags
+// and notes. query must already be lowercase.
+func taskMatches(t Task, query string) bool {
+	if strings.Contains(strings.ToLower(t.Description), query) {
+		return true
 	}
+	for _, tag := range t.Tags {
+		if strings.Contains(strings.ToLower(tag), query) {
+			return true
+		}
+	}
+	for _, n := range t.Notes {
+		if strings.Contains(strings.ToLower(n.Text), query) {
+			return true
+		}
+	}
+	return false
+}
+
+func handleLog(args []string) {
 	asJSON, _ := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
 	tasks := mustLoadTasks(asJSON)
 
 	if asJSON {
 		if tasks == nil {
 			tasks = []Task{}
 		}
-		data, _ := json.Marshal(tasks)
-		fmt.Println(string(data))
+		printJSON(tasks)
 		return
 	}
 
-	fmt.Println(p.String("\n"+LangMap["MsgLogTitle"]).Bold().String())
+	fmt.Println(p.String("\n" + LangMap["MsgLogTitle"]).Bold().String())
 	if len(tasks) == 0 {
 		fmt.Println(LangMap["MsgLogNoTasks"])
 		return
 	}
-	fmt.Println(p.String("S | ID       | DATE       | P | TASK").Underline().String())
+	fmt.Println(p.String("S   | ID       | DATE        | P | TASK").Underline().String())
 	for _, t := range tasks {
-		emoji := LangMap["StatusPendingEmoji"]
 		statusColor := colorPending
 		displayDate := t.CreatedAt.Format("02 Jan 06")
-		if t.Done {
-			emoji = LangMap["StatusDoneEmoji"]
+		switch t.State() {
+		case "done":
 			statusColor = colorDone
 			if t.CompletedAt != nil {
 				displayDate = t.CompletedAt.Format("02 Jan 06")
 			}
+		case "in_progress":
+			statusColor = colorActive
 		}
 		tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
 		pStr := p.String(priorityLabel(t.Priority)).Foreground(priorityColor(t.Priority)).String()
-		fmt.Printf("%s | %-8s | %-11s | %s | %s %s\n",
-			p.String(emoji).Foreground(statusColor).String(),
-			p.String(t.ID).Bold().String(),
+		fmt.Printf("%s | %s | %-11s | %s | %s %s\n",
+			p.String(stateMarker(t)).Foreground(statusColor).String(),
+			p.String(fmt.Sprintf("%-8s", t.ID)).Bold().String(),
 			displayDate,
 			pStr,
 			t.Description,
@@ -731,65 +997,122 @@ func handleLog(args []string) {
 	fmt.Println("---------------------------------------------")
 }
 
-func handleStatus(args []string) {
-	if !CheckInit() {
-		die(false, LangMap["ErrNotInit"])
-	}
-	asJSON, _ := extractBoolFlag(args, "--json")
-	tasks := mustLoadTasks(asJSON)
+func handleActivity(args []string) {
+	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
+	nStr, args := extractFlag(args, "-n")
+	sinceStr, _ := extractFlag(args, "--since")
 
-	doneCount, highCount, overdueCount := 0, 0, 0
-	now := time.Now()
-	for _, t := range tasks {
-		if t.Done {
-			doneCount++
-		} else {
-			if t.Priority == "high" {
-				highCount++
-			}
-			if t.DueDate != nil && t.DueDate.Before(now) {
-				overdueCount++
-			}
+	limit := 20
+	if nStr != "" {
+		n, err := strconv.Atoi(nStr)
+		if err != nil || n < 0 {
+			die(asJSON, fmt.Sprintf("invalid -n '%s': use a non-negative number (0 = all)", nStr))
 		}
+		limit = n
 	}
-	total := len(tasks)
-	pending := total - doneCount
-	var pct float64
-	if total > 0 {
-		pct = float64(doneCount) / float64(total) * 100
+	var since time.Time
+	if sinceStr != "" {
+		s, err := parseSince(sinceStr, time.Now())
+		if err != nil {
+			die(asJSON, err.Error())
+		}
+		since = s
 	}
+	events, err := LoadEvents(since, limit)
+	if err != nil {
+		die(asJSON, "loading activity: "+err.Error())
+	}
+	if asJSON {
+		printJSON(events)
+		return
+	}
+
+	fmt.Println(p.String("\n" + LangMap["MsgActivityTitle"]).Bold().String())
+	if len(events) == 0 {
+		fmt.Println(LangMap["MsgNoActivity"])
+		return
+	}
+	now := time.Now()
+	for _, e := range events {
+		fmt.Println(formatEventLine(e, now, true))
+	}
+	fmt.Println()
+}
+
+// formatEventLine renders one activity entry for terminal output.
+func formatEventLine(e Event, now time.Time, color bool) string {
+	ts := e.Time.Format("15:04")
+	if e.Time.YearDay() != now.YearDay() || e.Time.Year() != now.Year() {
+		ts = e.Time.Format("Jan 02 15:04")
+	}
+	line := fmt.Sprintf("%-12s %-8s %-6s [%s] %s", ts, e.Actor, e.Action, e.TaskID, e.Task)
+	detail := ""
+	if e.Detail != "" {
+		detail = " — " + e.Detail
+	}
+	if !color {
+		return line + detail
+	}
+	return fmt.Sprintf("%s %s %s [%s] %s%s",
+		p.String(fmt.Sprintf("%-12s", ts)).Foreground(colorTag).String(),
+		p.String(fmt.Sprintf("%-8s", e.Actor)).Foreground(colorID).String(),
+		p.String(fmt.Sprintf("%-6s", e.Action)).Foreground(actionColor(e.Action)).String(),
+		e.TaskID, e.Task,
+		p.String(detail).Foreground(colorTag).String())
+}
+
+func actionColor(action string) termenv.Color {
+	switch action {
+	case "done":
+		return colorDone
+	case "start":
+		return colorActive
+	case "rm":
+		return colorHigh
+	case "add":
+		return colorPending
+	default:
+		return colorTag
+	}
+}
+
+func handleStatus(args []string) {
+	asJSON, _ := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
+	tasks := mustLoadTasks(asJSON)
+	s := computeStats(tasks, time.Now())
 
 	if asJSON {
-		out := map[string]interface{}{
-			"total":                 total,
-			"done":                  doneCount,
-			"pending":               pending,
-			"high_priority_pending": highCount,
-			"overdue":               overdueCount,
-			"progress_pct":          pct,
-		}
-		data, _ := json.Marshal(out)
-		fmt.Println(string(data))
+		printJSON(s)
 		return
 	}
 
 	fmt.Println(p.String("\n--- STATUS SUMMARY ---").Bold().Foreground(colorID).String())
-	if total == 0 {
+	if s.Total == 0 {
 		fmt.Println("\n" + LangMap["StatusStartPrompt"])
 		return
 	}
-	fmt.Printf("%-25s %d\n", LangMap["StatusTotal"], total)
-	fmt.Printf("%-25s %s\n", LangMap["StatusDone"], p.String(fmt.Sprintf("%d", doneCount)).Foreground(colorDone).String())
-	fmt.Printf("%-25s %s\n", LangMap["StatusPending"], p.String(fmt.Sprintf("%d", pending)).Foreground(colorPending).String())
-	if highCount > 0 {
-		fmt.Printf("%-25s %s\n", "High priority pending:", p.String(fmt.Sprintf("%d", highCount)).Foreground(colorHigh).String())
+	fmt.Printf("%-25s %d\n", LangMap["StatusTotal"], s.Total)
+	fmt.Printf("%-25s %s\n", LangMap["StatusDone"], p.String(fmt.Sprintf("%d", s.Done)).Foreground(colorDone).String())
+	fmt.Printf("%-25s %s\n", LangMap["StatusPending"], p.String(fmt.Sprintf("%d", s.Pending)).Foreground(colorPending).String())
+	if s.InProgress > 0 {
+		fmt.Printf("%-25s %s\n", LangMap["StatusInProgress"], p.String(fmt.Sprintf("%d", s.InProgress)).Foreground(colorActive).String())
 	}
-	if overdueCount > 0 {
-		fmt.Printf("%-25s %s\n", "Overdue:", p.String(fmt.Sprintf("%d", overdueCount)).Foreground(colorOverdue).String())
+	if s.HighPriorityPending > 0 {
+		fmt.Printf("%-25s %s\n", "High priority pending:", p.String(fmt.Sprintf("%d", s.HighPriorityPending)).Foreground(colorHigh).String())
+	}
+	if s.Overdue > 0 {
+		fmt.Printf("%-25s %s\n", "Overdue:", p.String(fmt.Sprintf("%d", s.Overdue)).Foreground(colorOverdue).String())
 	}
 	barLen := 40
-	filled := int(pct / 100 * float64(barLen))
+	filled := int(s.ProgressPct / 100 * float64(barLen))
 	bar := p.String(strings.Repeat("█", filled)).Foreground(colorDone).String() + strings.Repeat("░", barLen-filled)
-	fmt.Printf("%s %.1f%%\n[%s]\n", LangMap["StatusProgress"], pct, bar)
+	fmt.Printf("%s %.1f%%\n[%s]\n", LangMap["StatusProgress"], s.ProgressPct, bar)
+	for _, t := range tasks {
+		if t.InProgress && !t.Done {
+			fmt.Printf("%s [%s] %s\n", p.String("▶").Foreground(colorActive).Bold().String(), p.String(t.ID).Foreground(colorID).String(), t.Description)
+		}
+	}
 	fmt.Println("--------------------------")
 }
