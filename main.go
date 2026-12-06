@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ var colorMedium = p.Color("#FFD700")
 var colorLow = p.Color("#888888")
 var colorOverdue = p.Color("#FF0000")
 var colorActive = p.Color("#5FAFFF")
+var colorReview = p.Color("#AF87FF")
 
 var priorityOrder = map[string]int{"high": 0, "medium": 1, "low": 2, "": 3}
 
@@ -52,6 +54,14 @@ func main() {
 		handleNote(os.Args[2:])
 	case "done":
 		handleDone(os.Args[2:])
+	case "review":
+		handleReview(os.Args[2:])
+	case "block":
+		handleBlock(os.Args[2:])
+	case "unblock":
+		handleUnblock(os.Args[2:])
+	case "cancel":
+		handleCancel(os.Args[2:])
 	case "undo":
 		handleUndo(os.Args[2:])
 	case "rm":
@@ -74,10 +84,25 @@ func main() {
 		handleWatch(os.Args[2:])
 	case "serve":
 		handleServe(os.Args[2:])
+	case "guide":
+		handleGuide(os.Args[2:])
+	case "context":
+		handleContext(os.Args[2:])
+	case "install-claude":
+		handleInstallClaude(os.Args[2:])
 	case "statusline":
 		handleStatusline(os.Args[2:])
 	default:
-		fmt.Fprintln(os.Stderr, LangMap["ErrUnknownCmd"], os.Args[1])
+		msg := LangMap["ErrUnknownCmd"] + " " + os.Args[1]
+		if s := suggestCommand(os.Args[1]); s != "" {
+			msg += fmt.Sprintf(" (did you mean 'scope %s'?)", s)
+		}
+		for _, a := range os.Args[2:] {
+			if a == "--json" {
+				die(true, msg)
+			}
+		}
+		fmt.Fprintln(os.Stderr, msg)
 		printHelp()
 		os.Exit(1)
 	}
@@ -93,7 +118,11 @@ func printHelp() {
 		{"scope start <ID> ['note']", LangMap["HelpStart"]},
 		{"scope stop <ID> ['note']", LangMap["HelpStop"]},
 		{"scope note <ID> 'text'", LangMap["HelpNote"]},
+		{"scope review <ID> ['summary']", LangMap["HelpReview"]},
+		{"scope block <ID> ['why'] [--by ID]", LangMap["HelpBlock"]},
+		{"scope unblock <ID> ['note']", LangMap["HelpUnblock"]},
 		{"scope done <ID> ['note']", LangMap["HelpDone"]},
+		{"scope cancel <ID> ['reason']", LangMap["HelpCancel"]},
 		{"scope undo <ID> ['note']", LangMap["HelpUndo"]},
 		{"scope rm <ID>", LangMap["HelpRemove"]},
 		{"scope edit <ID> [opts]", LangMap["HelpEdit"]},
@@ -106,9 +135,12 @@ func printHelp() {
 		{"scope watch", LangMap["HelpWatch"]},
 		{"scope serve [--port N]", LangMap["HelpServe"]},
 		{"scope statusline", LangMap["HelpStatusline"]},
+		{"scope guide", LangMap["HelpGuide"]},
+		{"scope context", LangMap["HelpContext"]},
+		{"scope install-claude", LangMap["HelpInstall"]},
 	}
 	for _, c := range cmds {
-		fmt.Printf("  %s %s\n", p.String(fmt.Sprintf("%-27s", c[0])).Bold().String(), c[1])
+		fmt.Printf("  %s %s\n", p.String(fmt.Sprintf("%-35s", c[0])).Bold().String(), c[1])
 	}
 	fmt.Println()
 	fmt.Println(p.String("Flags:").Bold().String())
@@ -116,11 +148,18 @@ func printHelp() {
 	fmt.Println("  -d YYYY-MM-DD|today|tomorrow   Set due date (add, edit)")
 	fmt.Println("  +tag  @context                 Tag or context marker (add, edit, list)")
 	fmt.Println("  --parent <ID>                  Make it a subtask of <ID> (add, edit)")
+	fmt.Println("  --assign NAME                  Assign to claude, human or anyone (add, edit)")
+	fmt.Println("  --details 'text'               Longer description / acceptance criteria (add, edit)")
+	fmt.Println("  --blocked-by ID[,ID]           Block on other tasks; auto-unblocks when they close (add, edit)")
+	fmt.Println("  --status S                     Set status (edit) or filter, comma-separated (list)")
+	fmt.Println("  --assignee NAME                Filter by assignee (list)")
 	fmt.Println("  --json                         Machine-readable output (no ANSI)")
 	fmt.Println("  --all                          Include completed tasks (list, log)")
 	fmt.Println("  --overdue                      Show only overdue tasks (list)")
-	fmt.Println("  --clear-due / --clear-priority / --clear-parent   Remove a field (edit)")
+	fmt.Println("  --clear-due|-priority|-parent|-details|-assignee  Remove a field (edit)")
 	fmt.Println("  -n N  --since 2h|3d|DATE       Limit the activity feed (activity)")
+	fmt.Println()
+	fmt.Println(p.String("Statuses:").Bold().String() + " pending (to do), in_progress, review, blocked, done, cancelled")
 	fmt.Println(LangMap["HelpSeparator"])
 }
 
@@ -315,10 +354,14 @@ func handleAdd(args []string) {
 	priorityVal, args := extractFlag(args, "-p")
 	dueDateStr, args := extractFlag(args, "-d")
 	parentRef, args := extractFlag(args, "--parent")
+	details, args := extractFlag(args, "--details")
+	assignee, args := extractFlag(args, "--assign")
+	blockedBy, args := extractFlag(args, "--blocked-by")
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingDesc"])
 	}
-	spec := AddSpec{Description: args[0], Priority: priorityVal, Due: dueDateStr, Parent: parentRef}
+	spec := AddSpec{Description: args[0], Priority: priorityVal, Due: dueDateStr, Parent: parentRef,
+		Details: details, Assignee: assignee, BlockedBy: splitIDs(blockedBy)}
 	for _, arg := range args[1:] {
 		if isTagArg(arg) {
 			spec.Tags = append(spec.Tags, arg)
@@ -338,13 +381,62 @@ func handleAdd(args []string) {
 	fmt.Printf(LangMap["MsgTaskAdded"]+"\n", newTask.ID, newTask.Description, tagStr)
 }
 
+// splitIDs splits "a,b c" into ["a","b","c"].
+func splitIDs(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
+}
+
+// statusGlyph is the one-character status marker used by every terminal view.
+func statusGlyph(status string) string {
+	switch status {
+	case StatusInProgress:
+		return "▶"
+	case StatusReview:
+		return "◆"
+	case StatusBlocked:
+		return "■"
+	case StatusDone:
+		return "✓"
+	case StatusCancelled:
+		return "×"
+	default:
+		return " "
+	}
+}
+
+func statusColor(status string) termenv.Color {
+	switch status {
+	case StatusInProgress:
+		return colorActive
+	case StatusReview:
+		return colorReview
+	case StatusBlocked:
+		return colorHigh
+	case StatusDone:
+		return colorDone
+	case StatusCancelled:
+		return colorTag
+	default:
+		return colorPending
+	}
+}
+
 func handleList(args []string) {
 	asJSON, args := extractBoolFlag(args, "--json")
 	requireInit(asJSON)
 	showAll, args := extractBoolFlag(args, "--all")
 	overdueOnly, args := extractBoolFlag(args, "--overdue")
 	filterPriority, args := extractFlag(args, "-p")
+	statusArg, args := extractFlag(args, "--status")
+	assignee, args := extractFlag(args, "--assignee")
 
+	wantStatus := map[string]bool{}
+	for _, st := range splitIDs(statusArg) {
+		if !validState(st) {
+			die(asJSON, fmt.Sprintf(LangMap["ErrBadStatus"], st))
+		}
+		wantStatus[st] = true
+	}
 	var filterTags []string
 	for _, a := range args {
 		if isTagArg(a) {
@@ -357,16 +449,18 @@ func handleList(args []string) {
 
 	var filtered []Task
 	for _, t := range tasks {
-		if !showAll && t.Done {
+		switch {
+		case len(wantStatus) > 0 && !wantStatus[t.State()]:
 			continue
-		}
-		if filterPriority != "" && t.Priority != filterPriority {
+		case len(wantStatus) == 0 && !showAll && t.Closed():
 			continue
-		}
-		if overdueOnly && (t.DueDate == nil || !t.DueDate.Before(now)) {
+		case filterPriority != "" && t.Priority != filterPriority:
 			continue
-		}
-		if len(filterTags) > 0 && !hasAnyTag(t, filterTags) {
+		case assignee != "" && t.Assignee != assignee:
+			continue
+		case overdueOnly && (t.DueDate == nil || !t.DueDate.Before(now)):
+			continue
+		case len(filterTags) > 0 && !hasAnyTag(t, filterTags):
 			continue
 		}
 		filtered = append(filtered, t)
@@ -380,44 +474,65 @@ func handleList(args []string) {
 		return
 	}
 
-	fmt.Println(p.String("\n" + LangMap["MsgListTitle"]).Bold().String())
-	fmt.Println("ID       | P | DUE        | TASK")
-	fmt.Println("---------|---|------------|--------------------------------")
+	title := LangMap["MsgListTitle"]
+	switch {
+	case len(wantStatus) > 0:
+		title = strings.ToUpper(strings.ReplaceAll(statusArg, ",", ", ")) + " TASKS"
+	case showAll:
+		title = "ALL TASKS"
+	}
+	fmt.Println(p.String("\n" + title).Bold().String())
+	fmt.Println("ID       | S | P | DUE        | TASK")
+	fmt.Println("---------|---|---|------------|--------------------------------")
 	if len(filtered) == 0 {
 		fmt.Println(" " + LangMap["MsgNoPending"])
 	}
 	for _, row := range orderedTree(filtered) {
 		t := row.Task
+		st := t.State()
 		idStr := p.String(t.ID).Foreground(colorID).Bold().String()
+		sStr := p.String(statusGlyph(st)).Foreground(statusColor(st)).Bold().String()
 		pStr := p.String(priorityLabel(t.Priority)).Foreground(priorityColor(t.Priority)).String()
-		dueStr := dueDateDisplay(t.DueDate)
-
 		prefix := ""
 		if row.Depth > 0 {
 			prefix = strings.Repeat("  ", row.Depth-1) + "└ "
 		}
-		marker := ""
-		taskColor := colorPending
-		switch t.State() {
-		case "done":
-			taskColor = colorDone
-			marker = p.String("✓ ").Foreground(colorDone).String()
-		case "in_progress":
-			taskColor = colorActive
-			marker = p.String("▶ ").Foreground(colorActive).Bold().String()
-		}
-		progress := ""
+		extra := ""
 		if d, n := subtaskProgress(tasks, t.ID); n > 0 {
-			progress = p.String(fmt.Sprintf(" (%d/%d)", d, n)).Foreground(colorTag).String()
+			extra += fmt.Sprintf(" (%d/%d)", d, n)
+		}
+		if st == StatusBlocked {
+			extra += " " + blockedSummary(t)
+		}
+		if t.Assignee != "" {
+			extra += " → " + t.Assignee
+		}
+		descColor := statusColor(st)
+		if st == StatusPending {
+			descColor = colorPending
 		}
 		tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
-		fmt.Printf("%-8s | %s | %s | %s%s%s%s %s\n",
-			idStr, pStr, dueStr,
-			prefix, marker,
-			p.String(t.Description).Foreground(taskColor).String(),
-			progress, tagStr)
+		fmt.Printf("%-8s | %s | %s | %s | %s%s%s %s\n",
+			idStr, sStr, pStr, dueDateDisplay(t.DueDate), prefix,
+			p.String(t.Description).Foreground(descColor).String(),
+			p.String(extra).Foreground(colorTag).String(), tagStr)
 	}
 	fmt.Println("-------------------------------------------------")
+}
+
+// blockedSummary renders "[blocked by a1b2c3d4: reason]" for terminal output.
+func blockedSummary(t Task) string {
+	var parts []string
+	if len(t.BlockedBy) > 0 {
+		parts = append(parts, "by "+strings.Join(t.BlockedBy, ", "))
+	}
+	if t.BlockedReason != "" {
+		parts = append(parts, t.BlockedReason)
+	}
+	if len(parts) == 0 {
+		return "[blocked]"
+	}
+	return "[blocked " + strings.Join(parts, ": ") + "]"
 }
 
 func hasAnyTag(t Task, tags []string) bool {
@@ -470,15 +585,69 @@ func patchFromArgs(args []string, patch TaskPatch, requireNote bool) (Task, bool
 func strPtr(s string) *string { return &s }
 
 func handleStart(args []string) {
-	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr("in_progress")}, false); !asJSON {
+	t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusInProgress)}, false)
+	if !asJSON {
 		fmt.Printf(LangMap["MsgTaskStarted"]+"\n", t.ID, t.Description)
+	}
+	if me := currentActor(); t.Assignee != "" && t.Assignee != me {
+		hint("[%s] is assigned to %s, not %s; check with them before working on it (or reassign: scope edit %s --assign %s).", t.ID, t.Assignee, me, t.ID, me)
 	}
 }
 
+// blockedNote matches stop notes that really describe a blocker.
+var blockedNote = regexp.MustCompile(`(?i)^\W*(blocked|blocking|waiting|wait for|needs?|bloquead|esperando)\b`)
+
 func handleStop(args []string) {
-	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr("pending"), FromState: "in_progress"}, false); !asJSON {
+	t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusPending), FromState: StatusInProgress}, false)
+	if !asJSON {
 		fmt.Printf(LangMap["MsgTaskStopped"]+"\n", t.ID)
 	}
+	if n := t.LastNote(); n != nil && blockedNote.MatchString(n.Text) && time.Since(n.CreatedAt) < time.Minute {
+		hint("if [%s] can't continue, mark it blocked so the human sees it: scope block %s 'why' [--by IDs]", t.ID, t.ID)
+	}
+}
+
+// hint prints advice on stderr, so it never changes JSON on stdout.
+func hint(format string, a ...any) {
+	fmt.Fprintln(os.Stderr, p.String("hint: "+fmt.Sprintf(format, a...)).Faint().String())
+}
+
+var commandNames = []string{"init", "add", "list", "start", "stop", "note", "done", "review", "block", "unblock", "cancel", "undo", "rm", "edit", "show", "next", "search", "log", "activity", "status", "watch", "tui", "serve", "statusline", "guide", "context", "install-claude"}
+
+// suggestCommand returns the known command closest to s, if it is close.
+func suggestCommand(s string) string {
+	aliases := map[string]string{"pause": "stop", "complete": "done", "finish": "done", "close": "done", "delete": "rm", "remove": "rm", "ls": "list", "wait": "block", "blocked": "block", "approve": "done", "help": "--help", "info": "show", "get": "show", "reopen": "undo", "resume": "start", "assign": "edit"}
+	if a, ok := aliases[strings.ToLower(s)]; ok {
+		return a
+	}
+	best, bestD := "", 3
+	for _, c := range commandNames {
+		if d := editDistance(strings.ToLower(s), c); d < bestD {
+			best, bestD = c, d
+		}
+	}
+	return best
+}
+
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur := make([]int, len(rb)+1)
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(rb)]
 }
 
 func handleNote(args []string) {
@@ -488,7 +657,7 @@ func handleNote(args []string) {
 }
 
 func handleDone(args []string) {
-	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr("done")}, false); !asJSON {
+	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusDone)}, false); !asJSON {
 		when := time.Now()
 		if t.CompletedAt != nil {
 			when = *t.CompletedAt
@@ -498,9 +667,63 @@ func handleDone(args []string) {
 }
 
 func handleUndo(args []string) {
-	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr("pending")}, false); !asJSON {
+	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusPending)}, false); !asJSON {
 		fmt.Printf(LangMap["MsgTaskUndo"]+"\n", t.ID)
 	}
+}
+
+func handleReview(args []string) {
+	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusReview)}, false); !asJSON {
+		fmt.Printf(LangMap["MsgTaskReview"]+"\n", t.ID)
+	}
+}
+
+func handleCancel(args []string) {
+	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusCancelled)}, false); !asJSON {
+		fmt.Printf(LangMap["MsgTaskCancelled"]+"\n", t.ID)
+	}
+}
+
+func handleUnblock(args []string) {
+	if t, asJSON := patchFromArgs(args, TaskPatch{State: strPtr(StatusPending), FromState: StatusBlocked}, false); !asJSON {
+		fmt.Printf(LangMap["MsgTaskUnblocked"]+"\n", t.ID)
+	}
+}
+
+// handleBlock: scope block <ID> [reason...] [--by ID[,ID]]. Blockers given
+// with --by are added to any the task already has.
+func handleBlock(args []string) {
+	asJSON, args := extractBoolFlag(args, "--json")
+	requireInit(asJSON)
+	by, args := extractFlag(args, "--by")
+	if len(args) == 0 {
+		die(asJSON, LangMap["ErrMissingID"])
+	}
+	ref, reason := idAndNote(args)
+	if by == "" && reason == "" {
+		die(asJSON, LangMap["ErrBlockNeedsWhy"])
+	}
+	patch := TaskPatch{State: strPtr(StatusBlocked)}
+	if by != "" {
+		tasks := mustLoadTasks(asJSON)
+		ids := splitIDs(by)
+		if idx, err := findTaskIndex(tasks, ref); err == nil && tasks[idx].State() == StatusBlocked {
+			ids = append(append([]string{}, tasks[idx].BlockedBy...), ids...)
+		}
+		patch.BlockedBy = &ids
+	}
+	if reason != "" {
+		patch.BlockedReason = strPtr(reason)
+	}
+	t, err := opPatch(ref, patch)
+	if err != nil {
+		die(asJSON, err.Error())
+	}
+	if asJSON {
+		printJSON(t)
+		return
+	}
+	fmt.Printf(LangMap["MsgTaskBlocked"]+"\n", t.ID, blockedSummary(t))
 }
 
 func handleRemove(args []string) {
@@ -526,31 +749,37 @@ func handleEdit(args []string) {
 	priorityVal, args := extractFlag(args, "-p")
 	dueDateStr, args := extractFlag(args, "-d")
 	parentRef, args := extractFlag(args, "--parent")
+	details, args := extractFlag(args, "--details")
+	assignee, args := extractFlag(args, "--assign")
+	status, args := extractFlag(args, "--status")
+	blockedBy, args := extractFlag(args, "--blocked-by")
 	clearDue, args := extractBoolFlag(args, "--clear-due")
 	clearPriority, args := extractBoolFlag(args, "--clear-priority")
 	clearParent, args := extractBoolFlag(args, "--clear-parent")
+	clearDetails, args := extractBoolFlag(args, "--clear-details")
+	clearAssignee, args := extractBoolFlag(args, "--clear-assignee")
 	if len(args) == 0 {
 		die(asJSON, LangMap["ErrMissingID"])
 	}
 
 	var patch TaskPatch
-	if priorityVal != "" {
-		patch.Priority = strPtr(priorityVal)
+	set := func(dst **string, val string, clear bool) {
+		if val != "" {
+			*dst = strPtr(val)
+		}
+		if clear {
+			*dst = strPtr("")
+		}
 	}
-	if clearPriority {
-		patch.Priority = strPtr("")
-	}
-	if dueDateStr != "" {
-		patch.Due = strPtr(dueDateStr)
-	}
-	if clearDue {
-		patch.Due = strPtr("")
-	}
-	if parentRef != "" {
-		patch.Parent = strPtr(parentRef)
-	}
-	if clearParent {
-		patch.Parent = strPtr("")
+	set(&patch.Priority, priorityVal, clearPriority)
+	set(&patch.Due, dueDateStr, clearDue)
+	set(&patch.Parent, parentRef, clearParent)
+	set(&patch.Details, details, clearDetails)
+	set(&patch.Assignee, assignee, clearAssignee)
+	set(&patch.State, status, false)
+	if blockedBy != "" {
+		ids := splitIDs(blockedBy)
+		patch.BlockedBy = &ids
 	}
 	var descParts, newTags []string
 	for _, a := range args[1:] {
@@ -566,6 +795,7 @@ func handleEdit(args []string) {
 	if len(newTags) > 0 {
 		patch.Tags = &newTags
 	}
+	patch.Reopen = true // an explicit --status is a deliberate move
 	t, err := opPatch(args[0], patch)
 	if err != nil {
 		die(asJSON, err.Error())
@@ -578,14 +808,7 @@ func handleEdit(args []string) {
 }
 
 func stateMarker(t Task) string {
-	switch t.State() {
-	case "done":
-		return LangMap["StatusDoneEmoji"]
-	case "in_progress":
-		return LangMap["StatusActiveEmoji"]
-	default:
-		return LangMap["StatusPendingEmoji"]
-	}
+	return "[" + statusGlyph(t.State()) + "]"
 }
 
 func handleShow(args []string) {
@@ -605,10 +828,24 @@ func handleShow(args []string) {
 		fmt.Println(string(data))
 		return
 	}
+	byID := map[string]Task{}
+	for _, x := range tasks {
+		byID[x.ID] = x
+	}
+	label := func(id string) string {
+		if x, ok := byID[id]; ok {
+			return fmt.Sprintf("%s %s %s (%s)", stateMarker(x), id, x.Description, statusLabels[x.State()])
+		}
+		return id + " (deleted)"
+	}
+	st := t.State()
 	fmt.Printf("\n%s [%s] %s\n", stateMarker(t), p.String(t.ID).Foreground(colorID).Bold().String(), p.String(t.Description).Bold().String())
-	fmt.Printf("  Status    : %s\n", strings.ReplaceAll(t.State(), "_", " "))
+	fmt.Printf("  Status    : %s\n", p.String(statusLabels[st]).Foreground(statusColor(st)).String())
 	if t.Priority != "" {
 		fmt.Printf("  Priority  : %s\n", p.String(t.Priority).Foreground(priorityColor(t.Priority)).String())
+	}
+	if t.Assignee != "" {
+		fmt.Printf("  Assignee  : %s\n", t.Assignee)
 	}
 	if t.DueDate != nil {
 		fmt.Printf("  Due       : %s\n", dueDateDisplay(t.DueDate))
@@ -617,18 +854,47 @@ func handleShow(args []string) {
 		fmt.Printf("  Tags      : %s\n", p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).String())
 	}
 	if t.ParentID != "" {
-		parent := t.ParentID
-		if pidx, err := findTaskIndex(tasks, t.ParentID); err == nil {
-			parent += " " + tasks[pidx].Description
+		fmt.Printf("  Parent    : %s\n", label(t.ParentID))
+	}
+	if st == StatusBlocked {
+		if t.BlockedReason != "" {
+			fmt.Printf("  Blocked   : %s\n", p.String(t.BlockedReason).Foreground(colorHigh).String())
 		}
-		fmt.Printf("  Parent    : %s\n", parent)
+		for i, b := range t.BlockedBy {
+			head := "  Blocked by: "
+			if i > 0 {
+				head = "              "
+			}
+			fmt.Printf("%s%s\n", head, label(b))
+		}
+	}
+	var blocks []string
+	for _, x := range tasks {
+		for _, b := range x.BlockedBy {
+			if b == t.ID && x.State() == StatusBlocked {
+				blocks = append(blocks, x.ID)
+			}
+		}
+	}
+	for i, b := range blocks {
+		head := "  Blocks    : "
+		if i > 0 {
+			head = "              "
+		}
+		fmt.Printf("%s%s\n", head, label(b))
 	}
 	fmt.Printf("  Created   : %s\n", t.CreatedAt.Format("2006-01-02 15:04"))
-	if t.InProgress && t.StartedAt != nil {
+	if t.StartedAt != nil && !t.Closed() {
 		fmt.Printf("  Started   : %s (%s)\n", t.StartedAt.Format("2006-01-02 15:04"), relTime(*t.StartedAt, time.Now()))
 	}
-	if t.Done && t.CompletedAt != nil {
-		fmt.Printf("  Completed : %s\n", t.CompletedAt.Format("2006-01-02 15:04"))
+	if t.Closed() && t.CompletedAt != nil {
+		fmt.Printf("  Closed    : %s\n", t.CompletedAt.Format("2006-01-02 15:04"))
+	}
+	if t.Details != "" {
+		fmt.Println("\n  Details:")
+		for _, l := range strings.Split(t.Details, "\n") {
+			fmt.Println("    " + l)
+		}
 	}
 	var kids []Task
 	for _, c := range tasks {
@@ -661,8 +927,18 @@ func handleNext(args []string) {
 	requireInit(asJSON)
 	tasks := mustLoadTasks(asJSON)
 
-	next := nextTask(tasks)
+	me := currentActor()
+	next := nextTask(tasks, me)
 	if next == nil {
+		if s := computeStats(tasks, time.Now()); s.Pending > 0 {
+			others := 0
+			for _, t := range tasks {
+				if !t.Closed() && t.Assignee != "" && t.Assignee != me {
+					others++
+				}
+			}
+			hint("nothing ready for %s: %d blocked, %d waiting for review, %d assigned to others, %d in progress by others. Ask the human, or see 'scope context'.", me, s.Blocked, s.Review, others, s.InProgress)
+		}
 		if asJSON {
 			fmt.Println("null")
 		} else {
@@ -686,7 +962,7 @@ func handleNext(args []string) {
 		dueStr = " " + dueDateDisplay(next.DueDate)
 	}
 	label := "Next"
-	if next.InProgress {
+	if next.State() == StatusInProgress {
 		label = "In progress"
 	}
 	fmt.Printf("\n%s: [%s] %s%s %s%s\n\n", label, idStr, pStr, p.String(next.Description).Foreground(colorPending).String(), tagStr, dueStr)
@@ -729,17 +1005,15 @@ func handleSearch(args []string) {
 
 // taskMatches does a case-insensitive substring match over description, tags
 // and notes. query must already be lowercase.
+// taskMatches does a case-insensitive substring match over description,
+// details, tags, assignee, blocked reason and notes. query must be lowercase.
 func taskMatches(t Task, query string) bool {
-	if strings.Contains(strings.ToLower(t.Description), query) {
-		return true
-	}
-	for _, tag := range t.Tags {
-		if strings.Contains(strings.ToLower(tag), query) {
-			return true
-		}
-	}
+	fields := append([]string{t.Description, t.Details, t.Assignee, t.BlockedReason}, t.Tags...)
 	for _, n := range t.Notes {
-		if strings.Contains(strings.ToLower(n.Text), query) {
+		fields = append(fields, n.Text)
+	}
+	for _, f := range fields {
+		if strings.Contains(strings.ToLower(f), query) {
 			return true
 		}
 	}
@@ -766,21 +1040,14 @@ func handleLog(args []string) {
 	}
 	fmt.Println(p.String("S   | ID       | DATE        | P | TASK").Underline().String())
 	for _, t := range tasks {
-		statusColor := colorPending
 		displayDate := t.CreatedAt.Format("02 Jan 06")
-		switch t.State() {
-		case "done":
-			statusColor = colorDone
-			if t.CompletedAt != nil {
-				displayDate = t.CompletedAt.Format("02 Jan 06")
-			}
-		case "in_progress":
-			statusColor = colorActive
+		if t.Closed() && t.CompletedAt != nil {
+			displayDate = t.CompletedAt.Format("02 Jan 06")
 		}
 		tagStr := p.String(strings.Join(t.Tags, " ")).Foreground(colorTag).Italic().String()
 		pStr := p.String(priorityLabel(t.Priority)).Foreground(priorityColor(t.Priority)).String()
 		fmt.Printf("%s | %s | %-11s | %s | %s %s\n",
-			p.String(stateMarker(t)).Foreground(statusColor).String(),
+			p.String(stateMarker(t)).Foreground(statusColor(t.State())).String(),
 			p.String(fmt.Sprintf("%-8s", t.ID)).Bold().String(),
 			displayDate,
 			pStr,
@@ -839,7 +1106,7 @@ func formatEventLine(e Event, now time.Time, color bool) string {
 	if e.Time.YearDay() != now.YearDay() || e.Time.Year() != now.Year() {
 		ts = e.Time.Format("Jan 02 15:04")
 	}
-	line := fmt.Sprintf("%-12s %-8s %-6s [%s] %s", ts, e.Actor, e.Action, e.TaskID, e.Task)
+	line := fmt.Sprintf("%-12s %-8s %-7s [%s] %s", ts, e.Actor, e.Action, e.TaskID, e.Task)
 	detail := ""
 	if e.Detail != "" {
 		detail = " — " + e.Detail
@@ -850,7 +1117,7 @@ func formatEventLine(e Event, now time.Time, color bool) string {
 	return fmt.Sprintf("%s %s %s [%s] %s%s",
 		p.String(fmt.Sprintf("%-12s", ts)).Foreground(colorTag).String(),
 		p.String(fmt.Sprintf("%-8s", e.Actor)).Foreground(colorID).String(),
-		p.String(fmt.Sprintf("%-6s", e.Action)).Foreground(actionColor(e.Action)).String(),
+		p.String(fmt.Sprintf("%-7s", e.Action)).Foreground(actionColor(e.Action)).String(),
 		e.TaskID, e.Task,
 		p.String(detail).Foreground(colorTag).String())
 }
@@ -861,7 +1128,9 @@ func actionColor(action string) termenv.Color {
 		return colorDone
 	case "start":
 		return colorActive
-	case "rm":
+	case "review":
+		return colorReview
+	case "rm", "block", "cancel":
 		return colorHigh
 	case "add":
 		return colorPending
@@ -889,8 +1158,19 @@ func handleStatus(args []string) {
 	fmt.Printf("%-25s %d\n", LangMap["StatusTotal"], s.Total)
 	fmt.Printf("%-25s %s\n", LangMap["StatusDone"], p.String(fmt.Sprintf("%d", s.Done)).Foreground(colorDone).String())
 	fmt.Printf("%-25s %s\n", LangMap["StatusPending"], p.String(fmt.Sprintf("%d", s.Pending)).Foreground(colorPending).String())
-	if s.InProgress > 0 {
-		fmt.Printf("%-25s %s\n", LangMap["StatusInProgress"], p.String(fmt.Sprintf("%d", s.InProgress)).Foreground(colorActive).String())
+	for _, c := range []struct {
+		n     int
+		label string
+		color termenv.Color
+	}{
+		{s.InProgress, "In progress:", colorActive},
+		{s.Review, "Waiting for review:", colorReview},
+		{s.Blocked, "Blocked:", colorHigh},
+		{s.Cancelled, "Cancelled:", colorTag},
+	} {
+		if c.n > 0 {
+			fmt.Printf("%-25s %s\n", c.label, p.String(fmt.Sprintf("%d", c.n)).Foreground(c.color).String())
+		}
 	}
 	if s.HighPriorityPending > 0 {
 		fmt.Printf("%-25s %s\n", "High priority pending:", p.String(fmt.Sprintf("%d", s.HighPriorityPending)).Foreground(colorHigh).String())
@@ -902,9 +1182,15 @@ func handleStatus(args []string) {
 	filled := int(s.ProgressPct / 100 * float64(barLen))
 	bar := p.String(strings.Repeat("█", filled)).Foreground(colorDone).String() + strings.Repeat("░", barLen-filled)
 	fmt.Printf("%s %.1f%%\n[%s]\n", LangMap["StatusProgress"], s.ProgressPct, bar)
-	for _, t := range tasks {
-		if t.InProgress && !t.Done {
-			fmt.Printf("%s [%s] %s\n", p.String("▶").Foreground(colorActive).Bold().String(), p.String(t.ID).Foreground(colorID).String(), t.Description)
+	for _, st := range []string{StatusInProgress, StatusReview, StatusBlocked} {
+		for _, t := range tasks {
+			if t.State() == st {
+				extra := ""
+				if st == StatusBlocked {
+					extra = " " + blockedSummary(t)
+				}
+				fmt.Printf("%s [%s] %s%s\n", p.String(statusGlyph(st)).Foreground(statusColor(st)).Bold().String(), p.String(t.ID).Foreground(colorID).String(), t.Description, extra)
+			}
 		}
 	}
 	fmt.Println("--------------------------")

@@ -48,14 +48,16 @@ func orderedTree(tasks []Task) []treeRow {
 	return rows
 }
 
-// subtaskProgress counts the direct children of id and how many are done.
+// subtaskProgress counts the direct children of id (cancelled ones excluded)
+// and how many of them are done.
 func subtaskProgress(all []Task, id string) (done, total int) {
 	for _, t := range all {
-		if t.ParentID == id {
-			total++
-			if t.Done {
-				done++
-			}
+		if t.ParentID != id || t.State() == StatusCancelled {
+			continue
+		}
+		total++
+		if t.State() == StatusDone {
+			done++
 		}
 	}
 	return done, total
@@ -63,25 +65,31 @@ func subtaskProgress(all []Task, id string) (done, total int) {
 
 func hasOpenChildren(all []Task, id string) bool {
 	for _, t := range all {
-		if t.ParentID == id && !t.Done {
+		if t.ParentID == id && !t.Closed() {
 			return true
 		}
 	}
 	return false
 }
 
-// nextTask picks what to work on: an in-progress task first (to resume), else
-// the highest-ranked pending task. Parents with open subtasks are skipped so
-// the agent is pointed at a concrete leaf task. Returns nil if nothing is left.
-func nextTask(all []Task) *Task {
+// nextTask picks what `actor` should work on: one of its in-progress tasks
+// first (to resume), else the highest-ranked task to do. It skips tasks that
+// are blocked, waiting for review or closed, tasks assigned to someone else,
+// and parents with open subtasks (so it always points at a concrete step).
+// Returns nil if nothing is available.
+func nextTask(all []Task, actor string) *Task {
 	var active, pending []Task
 	for _, t := range all {
-		if t.Done || hasOpenChildren(all, t.ID) {
+		if t.Assignee != "" && t.Assignee != actor {
 			continue
 		}
-		if t.InProgress {
+		if hasOpenChildren(all, t.ID) {
+			continue
+		}
+		switch t.State() {
+		case StatusInProgress:
 			active = append(active, t)
-		} else {
+		case StatusPending:
 			pending = append(pending, t)
 		}
 	}

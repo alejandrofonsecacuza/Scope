@@ -16,6 +16,7 @@
     --high: #d64545; --medium: #c98a0b; --low: #7c8591;
     --high-bg: #fdeaea; --medium-bg: #fcf3dd; --low-bg: #eef0f3;
     --claude: #b4572e; --claude-bg: #fbeee7; --human: #2f6fdf; --human-bg: #eaf1fd;
+    --review: #7c4ddb; --review-bg: #f1ebfd;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
@@ -28,6 +29,7 @@
       --high: #f07070; --medium: #e0b040; --low: #8a8f98;
       --high-bg: #3a1e1e; --medium-bg: #3a3018; --low-bg: #26282c;
       --claude: #e58a5f; --claude-bg: #3a2419; --human: #6ea2ff; --human-bg: #1d2a42;
+      --review: #b49bff; --review-bg: #2a2342;
     }
   }
   * { box-sizing: border-box; }
@@ -49,7 +51,8 @@
   .stats { display: flex; gap: 20px; align-items: center; }
   .stat { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); }
   .stat b { font-size: 16px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
-  .stat.overdue b { color: var(--high); }
+  .stat.overdue b, .stat.blocked b { color: var(--high); }
+  .stat.review b { color: var(--review); }
   .progress { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 14px 0 14px; }
   .progress i { display: block; height: 100%; background: var(--done); border-radius: 99px; transition: width .5s ease; }
 
@@ -70,7 +73,7 @@
   .ro { font-size: 12px; color: var(--muted); background: var(--hover); border-radius: 6px; padding: 3px 8px; }
 
   main { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 0 24px 20px; }
-  .board { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr)); gap: 14px; overflow-x: auto; }
+  .board { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(210px, 1fr)); gap: 12px; overflow-x: auto; }
   .column { display: flex; flex-direction: column; min-height: 0; background: var(--col); border-radius: 12px; border: 1px solid transparent; transition: border-color .15s, background .15s; }
   .column.drop { border-color: var(--active); background: var(--active-bg); }
   .col-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
@@ -80,6 +83,9 @@
   .col-pending .mark { border: 2px solid var(--faint); }
   .col-in_progress .mark { background: var(--active); }
   .col-done .mark { background: var(--done); }
+  .col-review .mark { background: var(--review); transform: rotate(45deg); border-radius: 1px; }
+  .col-blocked .mark { background: var(--high); border-radius: 2px; }
+  .col-cancelled .mark { background: var(--faint); height: 2px; border-radius: 1px; }
   .col-head .add { margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; border-radius: 6px; }
   .col-head .add:hover { background: var(--hover); color: var(--ink); }
   .cards { flex: 1; min-height: 60px; overflow-y: auto; padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -97,7 +103,13 @@
   .card.sel { border-color: var(--active); }
   .card.dragging { opacity: .45; }
   .card.flash { animation: flash 1.6s ease; }
-  .card.is-done .c-title { color: var(--muted); }
+  .card.is-done .c-title, .card.is-cancelled .c-title { color: var(--muted); }
+  .card.is-cancelled .c-title { text-decoration: line-through; }
+  .idbtn { border: 0; background: none; padding: 0 3px; margin: 0 -3px; font: 11px var(--mono); color: var(--faint); border-radius: 4px; cursor: copy; }
+  .idbtn:hover { color: var(--ink); background: var(--hover); }
+  .c-block { font-size: 12px; color: var(--high); margin-top: 6px; display: flex; gap: 6px; align-items: baseline; }
+  .c-block span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .blocks-n { color: var(--high); }
   .c-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
   .c-id { font: 11px var(--mono); color: var(--faint); }
   .pri { border: 0; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 99px; line-height: 18px; background: var(--hover); color: var(--faint); }
@@ -121,7 +133,7 @@
   .actor-other { color: var(--muted); background: var(--hover); }
 
   /* Activity panel */
-  .activity { width: 320px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .activity { width: 300px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   .activity[hidden] { display: none; }
   .activity h2 { margin: 0; padding: 12px 14px 6px; font-size: 13px; font-weight: 650; }
   .activity .chips { padding: 0 14px 8px; }
@@ -129,7 +141,8 @@
   .feed li { display: grid; grid-template-columns: 50px 1fr; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; }
   .feed .t { font: 11px var(--mono); color: var(--faint); padding-top: 2px; white-space: nowrap; }
   .feed .act { font-weight: 600; }
-  .act-done { color: var(--done); } .act-start { color: var(--active); } .act-rm { color: var(--high); } .act-add { color: var(--medium); }
+  .act-done, .act-unblock { color: var(--done); } .act-start { color: var(--active); } .act-rm, .act-block { color: var(--high); } .act-add { color: var(--medium); }
+  .act-review { color: var(--review); } .act-cancel { color: var(--faint); }
   .feed .d { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
   .feed button.linkish { border: 0; background: none; padding: 0; text-align: left; color: inherit; }
   .feed button.linkish:hover { text-decoration: underline; }
@@ -152,6 +165,35 @@
   .seg button { border: 0; background: transparent; padding: 4px 10px; font-size: 12px; color: var(--muted); }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.on { background: var(--ink); color: var(--panel); }
+  .stchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .stchips button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: transparent; border-radius: 99px; padding: 2px 10px 2px 8px; font-size: 12px; color: var(--muted); }
+  .stchips button.on { color: var(--ink); border-color: currentColor; font-weight: 600; }
+  .stchips button.on.st-in_progress { color: var(--active); } .stchips button.on.st-review { color: var(--review); }
+  .stchips button.on.st-blocked { color: var(--high); } .stchips button.on.st-done { color: var(--done); }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--faint); }
+  .st-in_progress .sdot { background: var(--active); border-color: var(--active); }
+  .st-review .sdot { background: var(--review); border-color: var(--review); border-radius: 1px; transform: rotate(45deg) scale(.85); }
+  .st-blocked .sdot { background: var(--high); border-color: var(--high); border-radius: 2px; }
+  .st-done .sdot { background: var(--done); border-color: var(--done); }
+  .st-cancelled .sdot { border-radius: 1px; height: 2px; border-width: 1px; }
+  .blockbox { background: var(--high-bg); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+  .blockbox h3 { color: var(--high); margin: 0; }
+  .rel { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .rel li { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+  .rel .linkish { border: 0; background: none; padding: 0; text-align: left; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rel .linkish:hover { text-decoration: underline; }
+  .rel li.closed .linkish { color: var(--muted); text-decoration: line-through; }
+  .rm { border: 0; background: none; color: var(--faint); padding: 0 6px; border-radius: 6px; font-size: 15px; line-height: 1; }
+  .rm:hover { color: var(--high); background: var(--hover); }
+  .picker { position: relative; }
+  .picker .opts { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 3; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--lift); padding: 4px; max-height: 220px; }
+  .tagedit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; background: var(--panel); }
+  .tagedit:focus-within { border-color: var(--active); }
+  .tagedit input { flex: 1; min-width: 90px; border: 0; outline: none; background: transparent; padding: 1px 2px; }
+  .tchip { display: inline-flex; align-items: center; font-size: 12px; padding: 1px 2px 1px 8px; border-radius: 99px; background: var(--hover); color: var(--muted); }
+  .tchip .rm { font-size: 13px; padding: 0 5px; }
+  .d-copy { display: inline-flex; gap: 4px; }
+  .d-copy .btn { padding: 2px 8px; font-size: 12px; }
   .inp { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .row2 { display: flex; gap: 6px; align-items: center; }
   h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -172,6 +214,26 @@
   .toast { background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: var(--lift); }
   .toast.err { background: var(--high); color: #fff; }
 
+  /* Tag filter combobox */
+  .combo { position: relative; }
+  .combo-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; }
+  .combo-btn .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .combo-btn.on { border-color: var(--ink); }
+  .combo-btn .caret { color: var(--faint); font-size: 10px; }
+  .pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; width: 290px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--lift); padding: 8px; }
+  .pop[hidden] { display: none; }
+  .opts { list-style: none; margin: 6px 0 0; padding: 0; max-height: 300px; overflow-y: auto; }
+  .opts li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; min-width: 0; }
+  .opts li > span:not(.check):not(.cnt) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opts li.hi { background: var(--hover); }
+  .opts li.grp { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); cursor: default; padding: 8px 8px 2px; }
+  .opts li.empty { color: var(--faint); cursor: default; }
+  .opts .cnt { margin-left: auto; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .check { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--faint); border-radius: 4px; display: grid; place-items: center; font-size: 10px; line-height: 1; color: transparent; }
+  .opts li[aria-selected="true"] .check { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+  .pop-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .pop-foot .seg button { padding: 2px 8px; }
+
   .help { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.25); }
   .help[hidden] { display: none; }
   .help .box { background: var(--panel); border-radius: 12px; padding: 18px 22px; box-shadow: var(--lift); min-width: 300px; }
@@ -184,7 +246,7 @@
   @media (max-width: 760px) {
     header { padding: 14px 14px 0; }
     main { padding: 0 14px 14px; }
-    .board { grid-template-columns: repeat(3, minmax(260px, 86vw)); scroll-snap-type: x mandatory; }
+    .board { grid-template-columns: repeat(var(--cols, 5), minmax(260px, 86vw)); scroll-snap-type: x mandatory; }
     .column { scroll-snap-align: start; }
     .stats { gap: 12px; }
   }
@@ -202,8 +264,16 @@
       <input class="search" id="search" type="search" placeholder="Search tasks and notes" aria-label="Search">
       <div class="chips" id="prio-chips"></div>
       <span class="sep"></span>
-      <div class="chips" id="tag-chips"></div>
+      <div class="combo" id="tag-combo">
+        <button class="btn combo-btn" id="tag-btn" aria-haspopup="listbox" aria-expanded="false" title="Filter by tag (t)"><span class="lbl" id="tag-lbl">Tags</span><span class="caret">▼</span></button>
+        <div class="pop" id="tag-pop" hidden>
+          <input class="inp" id="tag-q" type="search" placeholder="Search tags and contexts…" role="combobox" aria-controls="tag-list" aria-expanded="true" aria-autocomplete="list" autocomplete="off">
+          <ul class="opts" id="tag-list" role="listbox" aria-multiselectable="true" aria-label="Tags"></ul>
+          <div class="pop-foot"><span>Match</span><span id="tag-mode"></span><span class="spacer"></span><button class="btn" id="tag-clear">Clear</button></div>
+        </div>
+      </div>
       <span class="spacer"></span>
+      <button class="btn" id="toggle-cancelled" title="Show cancelled tasks">Cancelled</button>
       <span class="ro" id="ro" hidden>read-only</span>
       <button class="btn" id="toggle-activity" title="Toggle activity (a)">Activity</button>
       <button class="btn" id="help-btn" title="Keyboard shortcuts (?)">?</button>
@@ -231,8 +301,11 @@
       <dt><kbd>a</kbd></dt><dd>Toggle activity</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between cards</dd>
       <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move card to previous / next column</dd>
+      <dt><kbd>b</kbd></dt><dd>Block the focused card (asks why)</dd>
       <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>0</kbd></dt><dd>Priority high / medium / low / none</dd>
       <dt><kbd>Enter</kbd></dt><dd>Open card</dd>
+      <dt><kbd>y</kbd></dt><dd>Copy the focused card's ID (click any ID to copy it too)</dd>
+      <dt><kbd>t</kbd></dt><dd>Filter by tag</dd>
       <dt><kbd>Esc</kbd></dt><dd>Close</dd>
     </dl>
     <p style="font-size:12px;color:var(--muted);margin:14px 0 0">Quick add understands <code>+tag</code>, <code>@context</code> and <code>!high</code> / <code>!med</code> / <code>!low</code>.</p>
@@ -244,17 +317,24 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const TOKEN = document.querySelector('meta[name="scope-token"]').content;
-const STATES = [["pending", "To do"], ["in_progress", "In progress"], ["done", "Done"]];
+// Board columns, left to right. Cancelled is only shown on request.
+const STATES = [["pending", "To do"], ["in_progress", "In progress"], ["review", "Review"], ["blocked", "Blocked"], ["done", "Done"], ["cancelled", "Cancelled"]];
+const LABEL = Object.fromEntries(STATES);
+const GLYPH = { pending: "○", in_progress: "▶", review: "◆", blocked: "■", done: "✓", cancelled: "×" };
+const EMPTY = { pending: "Nothing to do", in_progress: "Nothing in progress", review: "Nothing waiting for review", blocked: "Nothing blocked", done: "Nothing done yet", cancelled: "Nothing cancelled" };
 const PRIOS = ["high", "medium", "low", ""];
 const PRIO_LABEL = { high: "High", medium: "Medium", low: "Low", "": "None" };
 
-let state = null, prevKeys = new Map();
+let state = null, prevKeys = new Map(), booted = false;
 const ui = {
-  search: "", tag: null, prio: null, actor: null,
+  search: "", tags: new Set(), tagMode: "any", tagQ: "", tagHi: null, prio: null, actor: null,
   open: null,          // task id shown in the drawer
   adding: null,        // column state with the quick-add form open
   doneLimit: 30, dragging: null, selected: null, confirmDelete: false,
+  focusBlock: false,   // focus the "why" field after the drawer renders
+  drawerStale: false,  // a live update arrived while the user was typing in the drawer
   activity: localStorage.getItem("scope.activity") !== "0",
+  cancelled: localStorage.getItem("scope.cancelled") === "1",
 };
 
 // ---------- helpers ----------
@@ -267,7 +347,15 @@ function el(tag, attrs, ...kids) {
     else if (k === "value") n.value = v;
     else n.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
+  return fill(n, ...kids, true);
+}
+// fill replaces (or with append=true, adds) children, skipping null/false so
+// conditional pieces never render as the text "null".
+function fill(n, ...kids) {
+  const append = kids.at(-1) === true;
+  if (append) kids.pop();
+  const list = kids.flat(Infinity).filter((k) => k != null && k !== false).map((k) => k instanceof Node ? k : String(k));
+  if (append) n.append(...list); else n.replaceChildren(...list);
   return n;
 }
 function rel(iso) {
@@ -286,12 +374,15 @@ function clock(iso) {
 }
 const ymd = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const shortDate = (iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
-const stateOf = (t) => t.done ? "done" : t.in_progress ? "in_progress" : "pending";
+const stateOf = (t) => t.status || (t.done ? "done" : t.in_progress ? "in_progress" : "pending");
+const isClosed = (t) => { const s = stateOf(t); return s === "done" || s === "cancelled"; };
 const actorClass = (a) => a === "claude" ? "actor-claude" : a === "human" ? "actor-human" : "actor-other";
 const actorPill = (a) => a ? el("span", { class: "pill " + actorClass(a) }, a) : null;
 const byId = (id) => state.tasks.find((t) => t.id === id);
-const isOverdue = (t) => !t.done && t.due_date && new Date(t.due_date) < new Date();
+const isOverdue = (t) => !isClosed(t) && t.due_date && new Date(t.due_date) < new Date();
 const readOnly = () => !state || state.read_only;
+const blockersOf = (t) => (t.blocked_by || []).map((id) => byId(id) || { id, description: "(deleted task)", status: "done" });
+const blockedByThis = (id) => state.tasks.filter((x) => (x.blocked_by || []).includes(id));
 
 const rank = { high: 0, medium: 1, low: 2, "": 3 };
 function cmp(a, b) {
@@ -308,12 +399,37 @@ function descendants(id, acc = new Set()) {
   for (const c of children(id)) if (!acc.has(c.id)) { acc.add(c.id); descendants(c.id, acc); }
   return acc;
 }
+// Tasks that wait on id, directly or through others (they can't block id: cycle).
+function dependents(id, acc = new Set()) {
+  for (const x of blockedByThis(id)) if (!acc.has(x.id)) { acc.add(x.id); dependents(x.id, acc); }
+  return acc;
+}
 
 function toast(msg, err) {
-  const n = el("div", { class: "toast" + (err ? " err" : "") }, msg);
+  const n = el("div", { class: "toast" + (err ? " err" : ""), role: "status" }, msg);
   $("toasts").append(n);
   setTimeout(() => n.remove(), err ? 5000 : 2200);
 }
+
+async function copyText(text, what) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else {
+      const prev = document.activeElement;
+      const ta = el("textarea", { style: "position:fixed;top:0;left:0;opacity:0", "aria-hidden": "true" });
+      ta.value = text; document.body.append(ta); ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove(); prev?.focus?.({ preventScroll: true });
+      if (!ok) throw new Error("copy failed");
+    }
+    toast("Copied " + (what || text));
+  } catch { toast("Couldn't copy. Select it manually: " + text, true); }
+}
+const copyId = (t) => copyText(t.id, t.id);
+const idButton = (t, cls) => el("button", {
+  class: "idbtn" + (cls ? " " + cls : ""), title: "Copy ID " + t.id, "aria-label": "Copy ID " + t.id,
+  onclick: (e) => { e.stopPropagation(); copyId(t); },
+}, t.id);
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -332,21 +448,27 @@ function upsert(t) {
   recomputeStats();
   render();
 }
+// Mirrors computeStats in model.go.
 function recomputeStats() {
-  const now = new Date(), s = { total: state.tasks.length, done: 0, pending: 0, in_progress: 0, overdue: 0 };
+  const now = new Date();
+  const s = { total: state.tasks.length, done: 0, pending: 0, todo: 0, in_progress: 0, review: 0, blocked: 0, cancelled: 0, high_priority_pending: 0, overdue: 0 };
   for (const t of state.tasks) {
-    if (t.done) { s.done++; continue; }
-    if (t.in_progress) s.in_progress++;
+    const st = stateOf(t);
+    if (st === "done") { s.done++; continue; }
+    if (st === "cancelled") { s.cancelled++; continue; }
+    s[st === "pending" ? "todo" : st]++;
+    if (t.priority === "high") s.high_priority_pending++;
     if (t.due_date && new Date(t.due_date) < now) s.overdue++;
   }
-  s.pending = s.total - s.done;
-  s.progress_pct = s.total ? s.done / s.total * 100 : 0;
-  state.stats = Object.assign({}, state.stats, s);
+  s.pending = s.total - s.done - s.cancelled;
+  const counted = s.total - s.cancelled;
+  s.progress_pct = counted ? s.done / counted * 100 : 0;
+  state.stats = s;
 }
 async function patch(id, body, okMsg) {
-  if (readOnly()) return;
-  try { upsert(await api("PATCH", "/api/tasks/" + encodeURIComponent(id), body)); if (okMsg) toast(okMsg); }
-  catch (e) { toast(e.message, true); render(); }
+  if (readOnly()) return null;
+  try { const t = await api("PATCH", "/api/tasks/" + encodeURIComponent(id), body); upsert(t); if (okMsg) toast(okMsg); return t; }
+  catch (e) { toast(e.message, true); refresh(); return null; }
 }
 async function create(spec) {
   try { const t = await api("POST", "/api/tasks", spec); upsert(t); return t; }
@@ -356,8 +478,14 @@ async function remove(id) {
   try {
     await api("DELETE", "/api/tasks/" + encodeURIComponent(id));
     state.tasks = state.tasks.filter((t) => t.id !== id);
+    for (const t of state.tasks) if (t.blocked_by) t.blocked_by = t.blocked_by.filter((b) => b !== id);
     recomputeStats(); closeDrawer(); toast("Task deleted");
   } catch (e) { toast(e.message, true); }
+}
+// After a failed optimistic change, reload the truth from the server.
+async function refresh() {
+  try { state = await (await fetch("/api/state")).json(); } catch { /* the stream will catch up */ }
+  render();
 }
 
 // "Fix login +auth @backend !high" -> {description, tags, priority}
@@ -372,34 +500,42 @@ function parseQuick(text) {
   }
   return { description: words.join(" "), tags, priority };
 }
+const normTag = (g) => (/^[+@]/.test(g) ? g : "+" + g);
 
 // ---------- filtering ----------
 function matches(t) {
-  if (ui.tag && !(t.tags || []).includes(ui.tag)) return false;
+  if (ui.tags.size) {
+    const tg = t.tags || [];
+    const hit = ui.tagMode === "all" ? [...ui.tags].every((g) => tg.includes(g)) : tg.some((g) => ui.tags.has(g));
+    if (!hit) return false;
+  }
   if (ui.prio !== null && (t.priority || "") !== ui.prio) return false;
   if (ui.search) {
     const q = ui.search.toLowerCase();
-    const hay = [t.id, t.description, ...(t.tags || []), ...(t.notes || []).map((n) => n.text)].join(" ").toLowerCase();
+    const hay = [t.id, t.description, t.details, t.assignee, t.blocked_reason, ...(t.tags || []), ...(t.notes || []).map((n) => n.text)].join(" ").toLowerCase();
     if (!hay.includes(q)) return false;
   }
   return true;
 }
 
 // ---------- rendering ----------
-const stateKey = (t) => `${stateOf(t)}|${t.priority || ""}|${(t.notes || []).length}|${t.description}`;
+const stateKey = (t) => `${stateOf(t)}|${t.priority || ""}|${(t.notes || []).length}|${t.description}|${(t.blocked_by || []).join()}|${t.blocked_reason || ""}|${t.assignee || ""}`;
 
 function render() {
   if (!state) return;
   if (ui.dragging) return; // never rebuild the DOM under an active drag
   const { stats, project } = state;
-  document.title = `(${stats.done}/${stats.total}) ${project} · scope`;
+  const counted = stats.total - (stats.cancelled || 0);
+  document.title = `(${stats.done}/${counted}) ${project} · scope`;
   $("project").textContent = project;
   $("ro").hidden = !state.read_only;
   $("new-btn").hidden = state.read_only;
-  $("stats").replaceChildren(
-    el("span", { class: "stat" }, el("b", {}, `${Math.round(stats.progress_pct)}%`), `${stats.done}/${stats.total} done`),
+  fill($("stats"),
+    el("span", { class: "stat" }, el("b", {}, `${Math.round(stats.progress_pct)}%`), `${stats.done}/${counted} done`),
     el("span", { class: "stat" }, el("b", {}, stats.in_progress), "in progress"),
-    el("span", { class: "stat" }, el("b", {}, stats.pending - stats.in_progress), "to do"),
+    stats.review ? el("span", { class: "stat review" }, el("b", {}, stats.review), "to review") : null,
+    stats.blocked ? el("span", { class: "stat blocked" }, el("b", {}, stats.blocked), "blocked") : null,
+    el("span", { class: "stat" }, el("b", {}, stats.todo ?? stats.pending - stats.in_progress), "to do"),
     stats.overdue ? el("span", { class: "stat overdue" }, el("b", {}, stats.overdue), "overdue") : null);
   $("bar").style.width = stats.progress_pct + "%";
 
@@ -408,36 +544,126 @@ function render() {
   renderActivity();
   if (ui.open) renderDrawer();
   prevKeys = new Map(state.tasks.map((t) => [t.id, stateKey(t)]));
+  if (!booted) {
+    booted = true;
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (id && byId(id)) openDrawer(id);
+  }
 }
 
 function renderFilters() {
-  $("prio-chips").replaceChildren(...[null, "high", "medium", "low"].map((p) =>
-    el("button", { class: "chip" + (ui.prio === p ? " on" : ""), onclick: () => { ui.prio = ui.prio === p ? null : p; render(); } },
+  fill($("prio-chips"), [null, "high", "medium", "low"].map((p) =>
+    el("button", { class: "chip" + (ui.prio === p ? " on" : ""), "aria-pressed": String(ui.prio === p), onclick: () => { ui.prio = ui.prio === p ? null : p; render(); } },
       p === null ? "Any priority" : PRIO_LABEL[p])));
-  const tags = [...new Set(state.tasks.flatMap((t) => t.tags || []))].sort();
-  if (ui.tag && !tags.includes(ui.tag)) ui.tag = null;
-  $("tag-chips").replaceChildren(...tags.map((g) =>
-    el("button", { class: "chip" + (ui.tag === g ? " on" : ""), onclick: () => { ui.tag = ui.tag === g ? null : g; render(); } }, g)));
+  const nCancelled = state.tasks.filter((t) => stateOf(t) === "cancelled").length;
+  const cb = $("toggle-cancelled");
+  cb.textContent = nCancelled ? `Cancelled · ${nCancelled}` : "Cancelled";
+  cb.classList.toggle("on", ui.cancelled);
+  cb.setAttribute("aria-pressed", String(ui.cancelled));
+  renderTagFilter();
 }
+
+// ---------- tag filter (searchable multi-select) ----------
+function tagCounts() {
+  const counts = new Map();
+  for (const t of state.tasks) for (const g of t.tags || []) counts.set(g, (counts.get(g) || 0) + 1);
+  return counts;
+}
+function renderTagFilter() {
+  const counts = tagCounts();
+  for (const g of [...ui.tags]) if (!counts.has(g)) ui.tags.delete(g);
+  const sel = [...ui.tags];
+  $("tag-lbl").textContent = sel.length === 0 ? (counts.size ? `Tags · ${counts.size}` : "Tags")
+    : sel.length === 1 ? sel[0] : `${sel[0]} +${sel.length - 1}`;
+  $("tag-btn").classList.toggle("on", sel.length > 0);
+  $("tag-btn").title = sel.length ? `Filtering by ${sel.join(ui.tagMode === "all" ? " and " : " or ")} (t)` : "Filter by tag (t)";
+  if ($("tag-pop").hidden) return;
+
+  const q = ui.tagQ.toLowerCase();
+  const all = [...counts.keys()].sort((a, b) => a.slice(1).localeCompare(b.slice(1)));
+  const shown = all.filter((g) => !q || g.toLowerCase().includes(q));
+  if (!shown.includes(ui.tagHi)) ui.tagHi = shown[0] ?? null;
+  const groups = [["+", "Tags"], ["@", "Contexts"]];
+  const items = [];
+  for (const [prefix, label] of groups) {
+    const list = shown.filter((g) => g[0] === prefix);
+    if (!list.length) continue;
+    items.push(el("li", { class: "grp", role: "presentation" }, label));
+    for (const g of list) {
+      items.push(el("li", {
+        role: "option", id: "tagopt-" + encodeURIComponent(g), "data-tag": g,
+        "aria-selected": String(ui.tags.has(g)), class: g === ui.tagHi ? "hi" : null,
+        onmousedown: (e) => e.preventDefault(), onclick: () => toggleTag(g),
+        onmousemove: () => { if (ui.tagHi !== g) { ui.tagHi = g; renderTagFilter(); } },
+      }, el("span", { class: "check" }, "✓"), el("span", {}, g), el("span", { class: "cnt" }, counts.get(g))));
+    }
+  }
+  if (!items.length) items.push(el("li", { class: "empty" }, all.length ? "No tag matches" : "No tags yet. Add +tag or @context to tasks."));
+  fill($("tag-list"), items);
+  $("tag-q").setAttribute("aria-activedescendant", ui.tagHi ? "tagopt-" + encodeURIComponent(ui.tagHi) : "");
+  $("tag-list").querySelector("li.hi")?.scrollIntoView({ block: "nearest" });
+  fill($("tag-mode"), seg([["any", "any"], ["all", "all"]], ui.tagMode, (v) => { ui.tagMode = v; render(); }));
+}
+function toggleTag(g) {
+  if (ui.tags.has(g)) ui.tags.delete(g); else ui.tags.add(g);
+  render();
+}
+function openTagPop() {
+  $("tag-pop").hidden = false;
+  $("tag-btn").setAttribute("aria-expanded", "true");
+  ui.tagQ = ""; $("tag-q").value = "";
+  renderTagFilter();
+  $("tag-q").focus();
+}
+function closeTagPop(refocus) {
+  if ($("tag-pop").hidden) return;
+  $("tag-pop").hidden = true;
+  $("tag-btn").setAttribute("aria-expanded", "false");
+  if (refocus) $("tag-btn").focus();
+}
+$("tag-btn").addEventListener("click", () => ($("tag-pop").hidden ? openTagPop() : closeTagPop()));
+$("tag-q").addEventListener("input", (e) => { ui.tagQ = e.target.value.trim(); renderTagFilter(); });
+$("tag-q").addEventListener("keydown", (e) => {
+  const opts = [...$("tag-list").querySelectorAll("li[data-tag]")].map((n) => n.dataset.tag);
+  const i = opts.indexOf(ui.tagHi);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (opts.length) ui.tagHi = opts[(i + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length];
+    renderTagFilter();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (ui.tagHi) toggleTag(ui.tagHi);
+  } else if (e.key === "Escape") {
+    e.preventDefault(); e.stopPropagation(); closeTagPop(true);
+  }
+});
+$("tag-clear").addEventListener("click", () => { ui.tags.clear(); render(); $("tag-q").focus(); });
+document.addEventListener("mousedown", (e) => { if (!$("tag-combo").contains(e.target)) closeTagPop(); });
+$("tag-combo").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("tag-combo").contains(e.relatedTarget)) closeTagPop(); });
+
+// ---------- board ----------
+function columns() { return STATES.filter(([k]) => k !== "cancelled" || ui.cancelled); }
 
 function renderBoard() {
   const visible = state.tasks.filter(matches);
-  const cols = STATES.map(([key, label]) => {
+  const cols = columns().map(([key, label]) => {
     let list = visible.filter((t) => stateOf(t) === key);
-    list.sort(key === "done" ? doneCmp : cmp);
+    const closed = key === "done" || key === "cancelled";
+    list.sort(closed ? doneCmp : cmp);
     const total = list.length;
-    if (key === "done" && list.length > ui.doneLimit) list = list.slice(0, ui.doneLimit);
+    if (closed && list.length > ui.doneLimit) list = list.slice(0, ui.doneLimit);
 
     const cards = el("div", { class: "cards" });
     if (ui.adding === key) cards.append(quickAdd(key));
     for (const t of list) cards.append(card(t));
-    if (!total && ui.adding !== key) cards.append(el("div", { class: "col-empty" }, key === "pending" ? "Nothing to do" : key === "in_progress" ? "Nothing in progress" : "Nothing done yet"));
+    if (!total && ui.adding !== key) cards.append(el("div", { class: "col-empty" }, EMPTY[key]));
     if (total > list.length) cards.append(el("button", { class: "more", onclick: () => { ui.doneLimit += 50; render(); } }, `Show ${Math.min(50, total - list.length)} more`));
 
+    const canAdd = !readOnly() && (key === "pending" || key === "in_progress");
     const col = el("section", { class: "column col-" + key, "data-state": key, "aria-label": label },
       el("div", { class: "col-head" },
         el("span", { class: "mark" }), el("h2", {}, label), el("span", { class: "n" }, total),
-        readOnly() ? null : el("button", { class: "add", title: `Add to ${label}`, "aria-label": `Add task to ${label}`, onclick: () => { ui.adding = key; render(); } }, "+")),
+        canAdd ? el("button", { class: "add", title: `Add to ${label}`, "aria-label": `Add task to ${label}`, onclick: () => { ui.adding = key; render(); } }, "+") : null),
       cards);
     if (!readOnly()) wireDrop(col, key);
     return col;
@@ -445,7 +671,8 @@ function renderBoard() {
   const scrolls = [...document.querySelectorAll(".cards")].map((c) => c.scrollTop);
   const ae = document.activeElement;
   const focusWasOnBoard = !ae || ae === document.body || $("board").contains(ae);
-  $("board").replaceChildren(...cols);
+  $("board").style.setProperty("--cols", cols.length);
+  fill($("board"), cols);
   document.querySelectorAll(".cards").forEach((c, i) => { c.scrollTop = scrolls[i] || 0; });
   // Restore focus only if it was on the board, so typing elsewhere is never interrupted.
   if (focusWasOnBoard && !ui.open) {
@@ -476,17 +703,28 @@ function quickAdd(stateKeyName) {
 
 function card(t) {
   const st = stateOf(t);
-  const kids = children(t.id), doneKids = kids.filter((k) => k.done).length;
+  const kids = children(t.id).filter((k) => stateOf(k) !== "cancelled");
+  const doneKids = kids.filter((k) => stateOf(k) === "done").length;
   const parent = t.parent ? byId(t.parent) : null;
   const last = (t.notes || []).at(-1);
   const changed = prevKeys.size && prevKeys.get(t.id) !== undefined && prevKeys.get(t.id) !== stateKey(t);
   const isNew = prevKeys.size && prevKeys.get(t.id) === undefined;
   const pr = t.priority || "";
+  const waits = blockersOf(t).filter((b) => !isClosed(b));
+  const blocks = blockedByThis(t.id).filter((x) => !isClosed(x));
+
+  let blockLine = null;
+  if (st === "blocked") {
+    const parts = [];
+    if (t.blocked_reason) parts.push(t.blocked_reason);
+    if (waits.length) parts.push("waits on " + waits.map((b) => b.id + " " + b.description).slice(0, 2).join(", ") + (waits.length > 2 ? ` +${waits.length - 2}` : ""));
+    blockLine = el("div", { class: "c-block", title: parts.join(" · ") }, "■", el("span", {}, parts.join(" · ") || "Blocked"));
+  }
 
   const n = el("article", {
-    class: `card p-${pr || "none"}` + (st === "done" ? " is-done" : "") + (ui.open === t.id ? " sel" : "") + (changed || isNew ? " flash" : ""),
+    class: `card p-${pr || "none"}` + (st === "done" ? " is-done" : "") + (st === "cancelled" ? " is-cancelled" : "") + (ui.open === t.id ? " sel" : "") + (changed || isNew ? " flash" : ""),
     tabindex: "0", draggable: readOnly() ? null : "true", "data-id": t.id,
-    "aria-label": `${t.description}, ${PRIO_LABEL[pr]} priority`,
+    "aria-label": `${t.description}, ${LABEL[st]}, ${PRIO_LABEL[pr]} priority`,
     onclick: () => openDrawer(t.id),
     onfocus: () => { ui.selected = t.id; },
     onkeydown: (e) => cardKeys(e, t),
@@ -496,17 +734,20 @@ function card(t) {
         class: "pri " + pr, title: readOnly() ? `Priority: ${PRIO_LABEL[pr]}` : `Priority: ${PRIO_LABEL[pr]} (click to change)`,
         onclick: (e) => { e.stopPropagation(); if (!readOnly()) patch(t.id, { priority: PRIOS[(PRIOS.indexOf(pr) + 1) % PRIOS.length] }); },
       }, pr ? PRIO_LABEL[pr] : "—"),
-      el("span", { class: "c-id" }, t.id),
-      t.due_date && st !== "done" ? el("span", { class: "c-due" + (isOverdue(t) ? " overdue" : ""), title: "Due " + ymd(t.due_date) }, (isOverdue(t) ? "overdue · " : "") + shortDate(t.due_date)) : null),
+      idButton(t, "c-id"),
+      t.due_date && !isClosed(t) ? el("span", { class: "c-due" + (isOverdue(t) ? " overdue" : ""), title: "Due " + ymd(t.due_date) }, (isOverdue(t) ? "overdue · " : "") + shortDate(t.due_date)) : null),
     el("div", { class: "c-title" }, t.description),
     parent ? el("div", { class: "c-parent", title: parent.description }, "↳ " + parent.description) : null,
+    blockLine,
     last && st !== "pending" ? el("div", { class: "c-note", title: last.text }, last.text) : null,
     el("div", { class: "c-foot" },
+      t.assignee ? el("span", { class: "pill " + actorClass(t.assignee), title: "Assigned to " + t.assignee }, "→ " + t.assignee) : null,
       (t.tags || []).map((g) => el("span", { class: "tag" }, g)),
       kids.length ? el("span", { class: "sub", title: `${doneKids} of ${kids.length} subtasks done` },
         el("span", { class: "bar" }, el("i", { style: `width:${doneKids / kids.length * 100}%` })), `${doneKids}/${kids.length}`) : null,
+      blocks.length && !isClosed(t) ? el("span", { class: "blocks-n", title: "Blocks: " + blocks.map((x) => x.id + " " + x.description).join(", ") }, `blocks ${blocks.length}`) : null,
       st === "in_progress" && t.started_at ? el("span", { class: "c-when" }, "started " + rel(t.started_at)) : null,
-      st === "done" && t.completed_at ? el("span", { class: "c-when" }, rel(t.completed_at)) : null));
+      isClosed(t) && t.completed_at ? el("span", { class: "c-when" }, rel(t.completed_at)) : null));
 
   if (!readOnly()) {
     n.addEventListener("dragstart", (e) => {
@@ -540,32 +781,38 @@ function wireDrop(col, key) {
   });
 }
 
-function moveTo(t, key) {
+async function moveTo(t, key) {
   // Optimistic: move the card now, the server response or stream confirms it.
-  const now = new Date().toISOString();
-  Object.assign(t, { done: key === "done", in_progress: key === "in_progress" });
-  if (key === "done") t.completed_at = now; else delete t.completed_at;
-  if (key === "in_progress") t.started_at = now; else if (key === "pending") delete t.started_at;
+  const now = new Date().toISOString(), from = stateOf(t);
+  Object.assign(t, { status: key, done: key === "done", in_progress: key === "in_progress" });
+  if (key === "done" || key === "cancelled") t.completed_at = now; else delete t.completed_at;
+  if (key === "in_progress" && !t.started_at) t.started_at = now; else if (key === "pending") delete t.started_at;
+  if (from === "blocked") { delete t.blocked_by; delete t.blocked_reason; }
   recomputeStats(); render();
-  patch(t.id, { state: key });
+  const res = await patch(t.id, { state: key });
+  // A blocked card needs a reason or a blocker: open it there.
+  if (res && key === "blocked") { ui.focusBlock = true; openDrawer(t.id); }
 }
 
 function cardKeys(e, t) {
   if (e.target !== e.currentTarget) return;
-  const order = STATES.map((s) => s[0]), i = order.indexOf(stateOf(t));
+  const order = columns().map((s) => s[0]), i = order.indexOf(stateOf(t));
   const colCards = [...e.currentTarget.parentElement.querySelectorAll(".card")];
   const ci = colCards.indexOf(e.currentTarget);
   switch (e.key) {
     case "Enter": e.preventDefault(); openDrawer(t.id); break;
     case "ArrowDown": e.preventDefault(); colCards[ci + 1]?.focus(); break;
     case "ArrowUp": e.preventDefault(); colCards[ci - 1]?.focus(); break;
-    case "ArrowRight": if (!readOnly() && i < 2) { e.preventDefault(); ui.selected = t.id; moveTo(t, order[i + 1]); } break;
+    case "ArrowRight": if (!readOnly() && i >= 0 && i < order.length - 1) { e.preventDefault(); ui.selected = t.id; moveTo(t, order[i + 1]); } break;
     case "ArrowLeft": if (!readOnly() && i > 0) { e.preventDefault(); ui.selected = t.id; moveTo(t, order[i - 1]); } break;
+    case "y": case "c": e.preventDefault(); copyId(t); break;
+    case "b": if (!readOnly() && stateOf(t) !== "blocked") { e.preventDefault(); ui.selected = t.id; moveTo(t, "blocked"); } break;
     case "1": case "2": case "3": case "0":
       if (!readOnly()) { e.preventDefault(); ui.selected = t.id; patch(t.id, { priority: { 1: "high", 2: "medium", 3: "low", 0: "" }[e.key] }); }
       break;
     default: return;
   }
+  e.stopPropagation();
 }
 
 function renderActivity() {
@@ -574,28 +821,31 @@ function renderActivity() {
   if (!ui.activity) return;
   const actors = [...new Set(state.events.map((e) => e.actor))].sort();
   if (ui.actor && !actors.includes(ui.actor)) ui.actor = null;
-  $("actor-chips").replaceChildren(...(actors.length > 1 ? [null, ...actors] : []).map((a) =>
+  fill($("actor-chips"), (actors.length > 1 ? [null, ...actors] : []).map((a) =>
     el("button", { class: "chip" + (ui.actor === a ? " on" : ""), onclick: () => { ui.actor = a; render(); } }, a || "everyone")));
   const feed = state.events.filter((e) => !ui.actor || e.actor === ui.actor).slice().reverse().slice(0, 150);
-  $("feed").replaceChildren(...(feed.length ? feed.map((e) => el("li", {},
+  fill($("feed"), feed.length ? feed.map((e) => el("li", {},
     el("span", { class: "t", title: new Date(e.ts).toLocaleString() }, clock(e.ts)),
     el("div", {},
       el("div", {}, actorPill(e.actor), " ", el("span", { class: "act act-" + e.action }, e.action), " ",
         byId(e.task_id) ? el("button", { class: "linkish", onclick: () => openDrawer(e.task_id) }, e.task) : e.task),
       e.detail ? el("div", { class: "d" }, e.detail) : null)))
-    : [el("li", {}, el("span"), el("span", { class: "d" }, "No activity yet."))]));
+    : el("li", {}, el("span"), el("span", { class: "d" }, "No activity yet.")));
 }
 
 // ---------- drawer ----------
 function openDrawer(id) {
-  ui.open = id; ui.confirmDelete = false; ui.selected = id;
+  if (ui.open !== id) ui.confirmDelete = false;
+  ui.open = id; ui.selected = id;
+  history.replaceState(null, "", "#" + encodeURIComponent(id));
   $("drawer").hidden = false; $("scrim").hidden = false;
   render();
-  $("drawer").querySelector(".x")?.focus();
+  if (!$("drawer").contains(document.activeElement)) $("drawer").querySelector(".x")?.focus();
 }
 function closeDrawer() {
   const id = ui.open;
-  ui.open = null;
+  ui.open = null; ui.focusBlock = false;
+  history.replaceState(null, "", location.pathname + location.search);
   $("drawer").hidden = true; $("scrim").hidden = true;
   render();
   if (id) document.querySelector(`.card[data-id="${id}"]`)?.focus({ preventScroll: true });
@@ -606,44 +856,154 @@ function seg(options, current, onPick, disabled) {
     el("button", { class: val === current ? "on" : "", "aria-pressed": String(val === current), disabled: disabled || null, onclick: () => { if (val !== current) onPick(val); } }, label)));
 }
 
+// Commit-on-blur text input: Enter commits, Escape reverts.
+function textField(attrs, value, onCommit) {
+  const multi = attrs.multiline;
+  delete attrs.multiline;
+  const n = el(multi ? "textarea" : "input", Object.assign({ class: "inp", autocomplete: "off" }, attrs));
+  n.value = value || ""; n.defaultValue = n.value;
+  n.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); n.blur(); }
+    if (e.key === "Escape") { e.stopPropagation(); n.value = n.defaultValue; n.blur(); }
+  });
+  n.addEventListener("blur", () => { if (n.value.trim() !== (value || "").trim()) onCommit(n.value.trim()); });
+  return n;
+}
+
+// A task picker: type to search, arrows + Enter or click to pick.
+function taskPicker(k, placeholder, candidates, onPick) {
+  const input = el("input", { class: "inp", "data-k": k, placeholder, autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-autocomplete": "list" });
+  const list = el("ul", { class: "opts", role: "listbox", hidden: true });
+  let hi = 0, shown = [];
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    shown = candidates().filter((x) => !q || (x.id + " " + x.description).toLowerCase().includes(q)).slice(0, 50);
+    hi = Math.min(hi, Math.max(shown.length - 1, 0));
+    fill(list, shown.length ? shown.map((x, i) => el("li", {
+      role: "option", class: i === hi ? "hi" : null, "aria-selected": String(i === hi),
+      onmousedown: (e) => e.preventDefault(), onclick: () => pick(x), onmousemove: () => { if (hi !== i) { hi = i; draw(); } },
+    }, el("span", { class: "c-id" }, x.id), el("span", {}, x.description), el("span", { class: "cnt" }, LABEL[stateOf(x)])))
+      : el("li", { class: "empty" }, "No open task matches"));
+    list.querySelector("li.hi")?.scrollIntoView({ block: "nearest" });
+  };
+  const show = (on) => { list.hidden = !on; input.setAttribute("aria-expanded", String(on)); if (on) draw(); };
+  const pick = (x) => { input.value = ""; input.defaultValue = ""; show(false); onPick(x); };
+  input.addEventListener("focus", () => show(true));
+  input.addEventListener("blur", () => show(false));
+  input.addEventListener("input", () => { hi = 0; show(true); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); hi = (hi + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(shown.length, 1); draw(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (shown[hi]) pick(shown[hi]); }
+    else if (e.key === "Escape") { e.stopPropagation(); input.value = ""; input.blur(); }
+  });
+  return el("div", { class: "picker" }, input, list);
+}
+
+function relList(tasks, onRemove) {
+  return el("ul", { class: "rel" }, tasks.map((x) => el("li", { class: isClosed(x) ? "closed" : null },
+    el("span", { title: LABEL[stateOf(x)] }, GLYPH[stateOf(x)]),
+    idButton(x, "c-id"),
+    el("button", { class: "linkish", title: x.description, onclick: () => byId(x.id) && openDrawer(x.id) }, x.description),
+    el("span", { class: "c-id" }, LABEL[stateOf(x)]),
+    onRemove ? el("button", { class: "rm", title: "Remove", "aria-label": "Remove " + x.id, onclick: () => onRemove(x) }, "×") : null)));
+}
+
+function tagEditor(t, ro) {
+  const tags = t.tags || [];
+  const save = (list) => patch(t.id, { tags: list });
+  const all = [...tagCounts().keys()].sort();
+  const dl = el("datalist", { id: "tag-suggest" }, all.filter((g) => !tags.includes(g)).map((g) => el("option", { value: g })));
+  const input = el("input", { "data-k": "tag-add", list: "tag-suggest", placeholder: tags.length ? "Add…" : "+tag @context", "aria-label": "Add tag", autocomplete: "off", disabled: ro || null });
+  const add = () => {
+    const extra = input.value.split(/[\s,]+/).filter(Boolean).map(normTag).filter((g) => !tags.includes(g));
+    input.value = ""; input.defaultValue = "";
+    if (extra.length) save([...tags, ...extra]);
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "," || (e.key === " " && input.value.trim())) { e.preventDefault(); add(); }
+    else if (e.key === "Backspace" && !input.value && tags.length) { e.preventDefault(); save(tags.slice(0, -1)); }
+    else if (e.key === "Escape") { e.stopPropagation(); input.value = ""; input.blur(); }
+  });
+  input.addEventListener("change", () => { if (all.includes(input.value)) add(); }); // picked a suggestion
+  input.addEventListener("blur", add);
+  return el("div", { class: "tagedit", onclick: () => input.focus() },
+    tags.map((g) => el("span", { class: "tchip" }, g,
+      ro ? null : el("button", { class: "rm", title: "Remove " + g, "aria-label": "Remove tag " + g, onclick: (e) => { e.stopPropagation(); save(tags.filter((x) => x !== g)); } }, "×"))),
+    ro ? (tags.length ? null : el("span", { class: "c-id" }, "No tags")) : [input, dl]);
+}
+
 function renderDrawer() {
   const t = byId(ui.open);
   const d = $("drawer");
   if (!t) { ui.open = null; d.hidden = true; $("scrim").hidden = true; return; }
-  // Don't clobber what the user is typing when a live update arrives.
+  // Don't clobber what the user is typing when a live update arrives; catch up on blur.
   const active = document.activeElement;
-  if (d.contains(active) && (active.tagName === "TEXTAREA" || active.tagName === "INPUT") && active.value !== active.defaultValue) return;
-  const ro = readOnly();
+  if (d.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName) && active.value !== active.defaultValue) { ui.drawerStale = true; return; }
+  ui.drawerStale = false;
+  const focusKey = d.contains(active) ? active.dataset?.k : null;
+  const scroll = d.querySelector(".d-body")?.scrollTop || 0;
+  const ro = readOnly(), st = stateOf(t);
 
-  const title = el("textarea", { class: "d-title", rows: "1", "aria-label": "Title", readonly: ro || null }, t.description);
+  const title = el("textarea", { class: "d-title", rows: "1", "aria-label": "Title", "data-k": "title", readonly: ro || null }, t.description);
   title.defaultValue = t.description;
   const fit = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
   requestAnimationFrame(fit);
   title.addEventListener("input", fit);
-  title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); title.blur(); } if (e.key === "Escape") { title.value = t.description; title.blur(); } });
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); title.blur(); } if (e.key === "Escape") { e.stopPropagation(); title.value = t.description; title.blur(); } });
   title.addEventListener("blur", () => { const v = title.value.trim(); if (v && v !== t.description) patch(t.id, { description: v }); else title.value = t.description; });
+
+  const statusChips = el("div", { class: "stchips", role: "group", "aria-label": "Status" }, STATES.map(([k, label]) =>
+    el("button", {
+      class: "st-" + k + (k === st ? " on" : ""), "aria-pressed": String(k === st), disabled: ro || null,
+      onclick: () => { if (k === st) return; if (k === "blocked") ui.focusBlock = true; patch(t.id, { state: k }); },
+    }, el("span", { class: "sdot" }), label)));
+
+  let blockBox = null;
+  if (st === "blocked") {
+    const reason = textField({ "data-k": "reason", placeholder: "Why? e.g. waiting for the API key", "aria-label": "Blocked reason", maxlength: "500", disabled: ro || null },
+      t.blocked_reason, (v) => patch(t.id, { blocked_reason: v }));
+    const blockers = blockersOf(t);
+    const banned = dependents(t.id); banned.add(t.id);
+    const picker = ro ? null : taskPicker("blocker", "Add a task it waits on…",
+      () => state.tasks.filter((x) => !isClosed(x) && !banned.has(x.id) && !(t.blocked_by || []).includes(x.id)).sort(cmp),
+      (x) => patch(t.id, { blocked_by: [...(t.blocked_by || []), x.id] }, "Now waits on " + x.id));
+    blockBox = el("section", { class: "blockbox", "aria-label": "Blocked" },
+      el("h3", {}, "Blocked"),
+      el("div", { class: "field" }, el("label", {}, "Why"), reason),
+      el("div", { class: "field", style: "align-items:start" }, el("label", { style: "padding-top:6px" }, "Waits on"),
+        el("div", { style: "display:grid;gap:6px;min-width:0" },
+          blockers.length ? relList(blockers, ro ? null : (x) => patch(t.id, { blocked_by: (t.blocked_by || []).filter((b) => b !== x.id) })) : null,
+          picker,
+          blockers.length ? el("small", { class: "c-id" }, "Unblocks on its own when these are done and there's no reason.") : null)));
+    if (ui.focusBlock) {
+      ui.focusBlock = false;
+      // Look the field up when focusing: a live update may have rebuilt the
+      // drawer since, and focusing the detached element would lose typing.
+      if (!t.blocked_reason && !blockers.length) requestAnimationFrame(() => $("drawer").querySelector('[data-k="reason"]')?.focus());
+    }
+  }
 
   const due = el("input", { class: "inp", type: "date", value: t.due_date ? ymd(t.due_date) : "", "aria-label": "Due date", disabled: ro || null });
   due.addEventListener("change", () => patch(t.id, { due: due.value }));
 
-  const tags = el("input", { class: "inp", value: (t.tags || []).join(" "), placeholder: "+tag @context", "aria-label": "Tags", disabled: ro || null });
-  tags.defaultValue = tags.value;
-  const saveTags = () => {
-    const list = tags.value.split(/[\s,]+/).filter(Boolean).map((g) => /^[+@]/.test(g) ? g : "+" + g);
-    if (list.join(" ") !== (t.tags || []).join(" ")) patch(t.id, { tags: list });
-  };
-  tags.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); tags.blur(); } });
-  tags.addEventListener("blur", saveTags);
+  const people = [...new Set(["claude", "human", ...state.tasks.map((x) => x.assignee).filter(Boolean)])];
+  const assignee = textField({ "data-k": "assignee", list: "assignee-suggest", placeholder: "Anyone", "aria-label": "Assignee", maxlength: "40", disabled: ro || null },
+    t.assignee, (v) => patch(t.id, { assignee: v }));
 
   const banned = descendants(t.id); banned.add(t.id);
   const parentSel = el("select", { class: "inp", "aria-label": "Parent task", disabled: ro || null },
     el("option", { value: "" }, "— none —"),
-    state.tasks.filter((x) => !banned.has(x.id) && (!x.done || x.id === t.parent)).sort(cmp)
+    state.tasks.filter((x) => !banned.has(x.id) && (!isClosed(x) || x.id === t.parent)).sort(cmp)
       .map((x) => el("option", { value: x.id, selected: x.id === t.parent || null }, `${x.id} · ${x.description}`.slice(0, 80))));
   parentSel.addEventListener("change", () => patch(t.id, { parent: parentSel.value }));
 
+  const details = textField({ multiline: true, "data-k": "details", placeholder: ro ? "" : "Spec, acceptance criteria, links…  (Ctrl+Enter to save)", "aria-label": "Details", rows: "4", maxlength: "20000", readonly: ro || null },
+    t.details, (v) => patch(t.id, { details: v }, "Details saved"));
+  requestAnimationFrame(() => { if (details.scrollHeight > details.clientHeight) details.style.height = Math.min(details.scrollHeight + 4, 360) + "px"; });
+
   const kids = children(t.id).sort(cmp);
-  const subInput = el("input", { class: "inp", placeholder: "Add a subtask…", "aria-label": "New subtask", disabled: ro || null });
+  const doneKids = kids.filter((k) => stateOf(k) === "done").length, countedKids = kids.filter((k) => stateOf(k) !== "cancelled").length;
+  const subInput = el("input", { class: "inp", "data-k": "sub", placeholder: "Add a subtask…  +tag !high", "aria-label": "New subtask", disabled: ro || null });
   subInput.addEventListener("keydown", async (e) => {
     if (e.key === "Enter" && subInput.value.trim()) {
       const spec = parseQuick(subInput.value); spec.parent = t.id;
@@ -652,54 +1012,68 @@ function renderDrawer() {
     }
   });
 
-  const note = el("textarea", { class: "inp", placeholder: "Write a note…  (Ctrl+Enter to add)", "aria-label": "New note", disabled: ro || null });
+  const note = el("textarea", { class: "inp", "data-k": "note", placeholder: "Write a note…  (Ctrl+Enter to add)", "aria-label": "New note", disabled: ro || null });
   const addNote = () => { const v = note.value.trim(); if (v) { note.value = ""; note.defaultValue = ""; patch(t.id, { note: v }, "Note added"); } };
   note.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); } });
 
-  const history = state.events.filter((e) => e.task_id === t.id).slice(-12).reverse();
+  const blocks = blockedByThis(t.id);
+  const history_ = state.events.filter((e) => e.task_id === t.id).slice(-12).reverse();
   const created = new Date(t.created_at);
 
-  d.replaceChildren(
+  fill(d,
     el("div", { class: "d-head" },
-      el("span", { class: "c-id" }, t.id),
-      el("span", { class: "c-id" }, "created " + rel(t.created_at), " · " + created.toLocaleDateString()),
-      el("button", { class: "x", "aria-label": "Close", title: "Close (Esc)", onclick: closeDrawer }, "×")),
+      el("span", { class: "d-copy" },
+        el("button", { class: "btn", "data-k": "copy-id", title: "Copy ID (y)", onclick: () => copyId(t) }, el("span", { style: "font-family:var(--mono)" }, t.id), " ⧉"),
+        el("button", { class: "btn", title: "Copy “ID Title”, handy for prompts and commits", onclick: () => copyText(`${t.id} ${t.description}`, "reference") }, "Ref"),
+        el("button", { class: "btn", title: "Copy a link to this task", onclick: () => copyText(location.origin + location.pathname + "#" + t.id, "link") }, "Link")),
+      el("span", { class: "c-id", title: created.toLocaleString() }, "created " + rel(t.created_at)),
+      el("button", { class: "x", "data-k": "close", "aria-label": "Close", title: "Close (Esc)", onclick: closeDrawer }, "×")),
     el("div", { class: "d-body" },
       title,
-      el("div", { class: "field" }, el("label", {}, "Status"), seg(STATES, stateOf(t), (v) => patch(t.id, { state: v }), ro)),
+      el("div", { class: "field" }, el("label", {}, "Status"), statusChips),
+      blockBox,
       el("div", { class: "field" }, el("label", {}, "Priority"), seg(PRIOS.slice().reverse().map((p) => [p, PRIO_LABEL[p]]), t.priority || "", (v) => patch(t.id, { priority: v }), ro)),
+      el("div", { class: "field" }, el("label", {}, "Assignee"), assignee, el("datalist", { id: "assignee-suggest" }, people.map((p) => el("option", { value: p })))),
       el("div", { class: "field" }, el("label", {}, "Due"), el("div", { class: "row2" }, due,
         t.due_date && !ro ? el("button", { class: "btn", onclick: () => patch(t.id, { due: "" }) }, "Clear") : null)),
-      el("div", { class: "field" }, el("label", {}, "Tags"), tags),
+      el("div", { class: "field" }, el("label", {}, "Tags"), tagEditor(t, ro)),
       el("div", { class: "field" }, el("label", {}, "Parent"), parentSel),
+      el("div", {}, el("h3", {}, "Details"), details),
+      blocks.length ? el("div", {}, el("h3", {}, `Blocks · ${blocks.length}`), relList(blocks)) : null,
       el("div", {},
-        el("h3", {}, kids.length ? `Subtasks · ${kids.filter((k) => k.done).length}/${kids.length}` : "Subtasks"),
-        kids.length ? el("ul", { class: "subs" }, kids.map((k) => el("li", { class: k.done ? "done" : "" },
-          el("input", { type: "checkbox", checked: k.done || null, "aria-label": "Done", disabled: ro || null,
+        el("h3", {}, countedKids ? `Subtasks · ${doneKids}/${countedKids}` : "Subtasks"),
+        kids.length ? el("ul", { class: "subs" }, kids.map((k) => el("li", { class: isClosed(k) ? "done" : "" },
+          el("input", { type: "checkbox", checked: stateOf(k) === "done" || null, "aria-label": "Done", disabled: ro || stateOf(k) === "cancelled" || null,
             onchange: (e) => patch(k.id, { state: e.target.checked ? "done" : "pending" }) }),
           el("button", { class: "linkish", onclick: () => openDrawer(k.id) }, el("span", {}, k.description)),
-          k.in_progress && !k.done ? el("span", { class: "pill actor-human" }, "in progress") : null))) : null,
+          stateOf(k) !== "pending" && stateOf(k) !== "done" ? el("span", { class: "c-id" }, GLYPH[stateOf(k)] + " " + LABEL[stateOf(k)]) : null))) : null,
         ro ? null : subInput),
       el("div", {},
         el("h3", {}, "Notes"),
         ro ? null : el("div", {}, note, el("div", { class: "row2", style: "justify-content:flex-end;margin-top:6px" }, el("button", { class: "btn", onclick: addNote }, "Add note"))),
         (t.notes || []).length ? el("ul", { class: "notes" }, t.notes.slice().reverse().map((n) => el("li", {},
           el("div", { class: "meta" }, actorPill(n.actor), el("span", { title: new Date(n.created_at).toLocaleString() }, rel(n.created_at))),
-          el("div", {}, n.text)))) : el("div", { class: "c-id" }, "No notes yet.")),
-      history.length ? el("div", {}, el("h3", {}, "History"), el("ul", { class: "hist" }, history.map((e) =>
+          el("div", { style: "white-space:pre-wrap;overflow-wrap:anywhere" }, n.text)))) : el("div", { class: "c-id" }, "No notes yet.")),
+      history_.length ? el("div", {}, el("h3", {}, "History"), el("ul", { class: "hist" }, history_.map((e) =>
         el("li", {}, el("span", { class: "t" }, clock(e.ts)), actorPill(e.actor), " ", e.action, e.detail ? " — " + e.detail : "")))) : null),
     ro ? null : el("div", { class: "d-foot" },
       ui.confirmDelete
         ? [el("button", { class: "btn danger", onclick: () => remove(t.id) }, "Click to confirm delete"), el("button", { class: "btn", onclick: () => { ui.confirmDelete = false; renderDrawer(); } }, "Cancel")]
         : el("button", { class: "btn danger", disabled: kids.length ? true : null, title: kids.length ? "Delete or move its subtasks first" : null, onclick: () => { ui.confirmDelete = true; renderDrawer(); } }, "Delete task"),
       el("span", { class: "spacer" }),
-      t.started_at && !t.done ? el("span", {}, "started " + rel(t.started_at)) : null,
-      t.completed_at ? el("span", {}, "done " + rel(t.completed_at)) : null));
+      t.started_at && !isClosed(t) ? el("span", {}, "started " + rel(t.started_at)) : null,
+      t.completed_at && isClosed(t) ? el("span", {}, (st === "done" ? "done " : "cancelled ") + rel(t.completed_at)) : null));
+
+  const body = d.querySelector(".d-body");
+  if (body) body.scrollTop = scroll;
+  if (focusKey) d.querySelector(`[data-k="${focusKey}"]`)?.focus({ preventScroll: true });
 }
+$("drawer").addEventListener("focusout", () => setTimeout(() => { if (ui.drawerStale && ui.open) renderDrawer(); }, 0));
 
 // ---------- global wiring ----------
 $("search").addEventListener("input", (e) => { ui.search = e.target.value.trim(); render(); });
 $("toggle-activity").addEventListener("click", () => { ui.activity = !ui.activity; localStorage.setItem("scope.activity", ui.activity ? "1" : "0"); render(); });
+$("toggle-cancelled").addEventListener("click", () => { ui.cancelled = !ui.cancelled; localStorage.setItem("scope.cancelled", ui.cancelled ? "1" : "0"); render(); });
 $("new-btn").addEventListener("click", () => { ui.adding = "pending"; render(); document.querySelector(".quick input")?.focus(); });
 $("help-btn").addEventListener("click", () => { $("help").hidden = false; });
 $("help").addEventListener("click", () => { $("help").hidden = true; });
@@ -708,6 +1082,7 @@ document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
     if (!$("help").hidden) { $("help").hidden = true; return; }
+    if (!$("tag-pop").hidden) { closeTagPop(true); return; }
     if (ui.open && !typing) { closeDrawer(); return; }
     if (typing) document.activeElement.blur();
     return;
@@ -715,7 +1090,9 @@ document.addEventListener("keydown", (e) => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "n" && !readOnly()) { e.preventDefault(); ui.adding = "pending"; render(); document.querySelector(".quick input")?.focus(); }
   else if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+  else if (e.key === "t") { e.preventDefault(); openTagPop(); }
   else if (e.key === "a") { $("toggle-activity").click(); }
+  else if (e.key === "y" && ui.open) { copyId(byId(ui.open)); }
   else if (e.key === "?") { $("help").hidden = false; }
 });
 

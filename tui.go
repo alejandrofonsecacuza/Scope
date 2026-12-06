@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -203,6 +205,9 @@ type tuiModel struct {
 	confirm    string
 	onConfirm  func() error
 
+	chained     bool               // a submit opened a follow-up prompt
+	editDetails func(t Task) error // opens $EDITOR; nil when unsupported
+
 	status    string
 	statusErr bool
 	statusAt  time.Time
@@ -232,40 +237,38 @@ func (m *tuiModel) flash(msg string, isErr bool) {
 
 func (m *tuiModel) buildRows() {
 	q := strings.ToLower(m.filter)
-	var active, pending, done []Task
+	by := map[string][]Task{}
 	for _, t := range m.data.Tasks {
 		if q != "" && !taskMatches(t, q) && !strings.HasPrefix(t.ID, q) {
 			continue
 		}
-		switch t.State() {
-		case "in_progress":
-			active = append(active, t)
-		case "done":
-			done = append(done, t)
-		default:
-			pending = append(pending, t)
+		by[t.State()] = append(by[t.State()], t)
+	}
+	var rows []tuiRow
+	section := func(title string, tasks []Task, always bool) {
+		if len(tasks) == 0 && !always {
+			return
 		}
-	}
-	sortTasks(active)
-	sortByCompletion(done)
-
-	rows := []tuiRow{{header: fmt.Sprintf("IN PROGRESS · %d", len(active))}}
-	for _, t := range active {
-		rows = append(rows, tuiRow{task: t})
-	}
-	rows = append(rows, tuiRow{header: fmt.Sprintf("TO DO · %d", len(pending))})
-	for _, r := range orderedTree(pending) {
-		rows = append(rows, tuiRow{task: r.Task, depth: r.Depth})
-	}
-	doneHeader := fmt.Sprintf("DONE · %d", len(done))
-	if !m.showDone && len(done) > 0 {
-		doneHeader += "  (c to show)"
-	}
-	rows = append(rows, tuiRow{header: doneHeader})
-	if m.showDone {
-		for _, t := range done {
+		rows = append(rows, tuiRow{header: fmt.Sprintf("%s · %d", title, len(tasks))})
+		for _, t := range tasks {
 			rows = append(rows, tuiRow{task: t})
 		}
+	}
+	section("IN PROGRESS", sortTasks(by[StatusInProgress]), true)
+	section("REVIEW", sortTasks(by[StatusReview]), false)
+	section("BLOCKED", sortTasks(by[StatusBlocked]), false)
+	rows = append(rows, tuiRow{header: fmt.Sprintf("TO DO · %d", len(by[StatusPending]))})
+	for _, r := range orderedTree(by[StatusPending]) {
+		rows = append(rows, tuiRow{task: r.Task, depth: r.Depth})
+	}
+	done, cancelled := by[StatusDone], by[StatusCancelled]
+	sortByCompletion(done)
+	sortByCompletion(cancelled)
+	if m.showDone {
+		section("DONE", done, true)
+		section("CANCELLED", cancelled, false)
+	} else if n := len(done) + len(cancelled); n > 0 {
+		rows = append(rows, tuiRow{header: fmt.Sprintf("DONE · %d  (c to show)", n)})
 	}
 	prevIdx := max(m.indexOf(m.sel), 0)
 	m.rows = rows
@@ -490,17 +493,68 @@ func (m *tuiModel) handleRune(r rune, t *Task) {
 			return err
 		})
 	case ' ', 's':
-		target, msg := "in_progress", "Started"
-		if t.InProgress {
-			target, msg = "pending", "Paused"
+		target, msg := StatusInProgress, "Started"
+		if t.State() == StatusInProgress {
+			target, msg = StatusPending, "Paused"
 		}
-		m.patchSel(TaskPatch{State: strPtr(target)}, msg)
+		m.patchSel(TaskPatch{State: strPtr(target), Reopen: true}, msg)
 	case 'x', 'd':
-		target, msg := "done", "Done"
-		if t.Done {
-			target, msg = "pending", "Reopened"
+		target, msg := StatusDone, "Done"
+		if t.State() == StatusDone {
+			target, msg = StatusPending, "Reopened"
 		}
 		m.patchSel(TaskPatch{State: strPtr(target)}, msg)
+	case 'R':
+		target, msg := StatusReview, "Sent to review"
+		if t.State() == StatusReview {
+			target, msg = StatusInProgress, "Back to in progress"
+		}
+		m.patchSel(TaskPatch{State: strPtr(target)}, msg)
+	case 'X':
+		id := t.ID
+		m.ask("Cancel — reason (optional)", "", func(s string) error {
+			_, err := opPatch(id, TaskPatch{State: strPtr(StatusCancelled), Note: s, Reopen: true})
+			m.flash("Cancelled", false)
+			return err
+		})
+	case 'b':
+		if t.State() == StatusBlocked {
+			m.patchSel(TaskPatch{State: strPtr(StatusPending)}, "Unblocked")
+			return
+		}
+		id := t.ID
+		m.ask("Blocked by — task IDs (optional, space-separated)", "", func(ids string) error {
+			blockers := splitIDs(ids)
+			m.ask("Blocked — reason (optional)", "", func(reason string) error {
+				if len(blockers) == 0 && strings.TrimSpace(reason) == "" {
+					return fmt.Errorf("%s", LangMap["ErrBlockNeedsWhy"])
+				}
+				patch := TaskPatch{State: strPtr(StatusBlocked), BlockedBy: &blockers, BlockedReason: strPtr(reason), Reopen: true}
+				_, err := opPatch(id, patch)
+				m.flash("Blocked", false)
+				return err
+			})
+			m.chained = true
+			return nil
+		})
+	case 'o':
+		id := t.ID
+		m.ask("Assignee (claude, human, a name; empty = anyone)", t.Assignee, func(s string) error {
+			_, err := opPatch(id, TaskPatch{Assignee: strPtr(strings.TrimSpace(s))})
+			m.flash("Assignee updated", false)
+			return err
+		})
+	case 'y':
+		m.flash("Copied "+t.ID+" via "+copyToClipboard(t.ID), false)
+	case 'E':
+		if m.editDetails == nil {
+			m.flash("Editing details from the TUI is not supported here; use the web board or scope edit --details", true)
+			return
+		}
+		if err := m.editDetails(*t); err != nil {
+			m.flash(err.Error(), true)
+		}
+		m.reload()
 	case 'e':
 		id := t.ID
 		m.ask("Title", t.Description, func(s string) error {
@@ -591,10 +645,14 @@ func (m *tuiModel) handleInput(k key) {
 		if m.liveFilter {
 			return
 		}
+		m.chained = false
 		if err := m.onSubmit(m.editor.String()); err != nil {
 			m.flash(err.Error(), true)
+			m.mode = "normal"
 		}
-		m.reload()
+		if !m.chained {
+			m.reload()
+		}
 		return
 	case "ctrl-c":
 		m.mode = "normal"
@@ -662,7 +720,14 @@ func (m *tuiModel) view_() []string {
 	}
 	out = append(out, " "+row(w-2, "SCOPE  "+m.data.Project, tabs,
 		func(x string) string { return bold(fg(hexID)(x)) }, faint))
-	summary := fmt.Sprintf("%3.0f%%  %d/%d done · %d in progress · %d to do", s.ProgressPct, s.Done, s.Total, s.InProgress, s.Pending-s.InProgress)
+	summary := fmt.Sprintf("%3.0f%%  %d/%d done · %d in progress", s.ProgressPct, s.Done, s.Total-s.Cancelled, s.InProgress)
+	if s.Review > 0 {
+		summary += fmt.Sprintf(" · %d to review", s.Review)
+	}
+	if s.Blocked > 0 {
+		summary += fmt.Sprintf(" · %d blocked", s.Blocked)
+	}
+	summary += fmt.Sprintf(" · %d to do", s.Todo)
 	if s.Overdue > 0 {
 		summary += fmt.Sprintf(" · %d overdue", s.Overdue)
 	}
@@ -742,7 +807,7 @@ func (m *tuiModel) footer(w int) string {
 		}
 		return " " + style(trunc(m.status, w-2))
 	}
-	hints := "↑↓ move  ⏎ details  space start/pause  x done  a add  A subtask  e edit  n note  p prio  u due  t tags  m parent  D delete  / filter  c done  tab activity  ? help  q quit"
+	hints := "↑↓ move  space start/pause  R review  b block  x done  a add  e edit  n note  p prio  y copy ID  / filter  ? all keys  q quit"
 	if m.view != "tasks" {
 		hints = "↑↓ scroll  tab tasks  ? help  q quit"
 	}
@@ -770,13 +835,8 @@ func (m *tuiModel) listLines(w, body int) []string {
 			continue
 		}
 		t := r.task
-		marker := "  "
-		switch t.State() {
-		case "in_progress":
-			marker = "▶ "
-		case "done":
-			marker = "✓ "
-		}
+		st := t.State()
+		marker := statusGlyph(st) + " "
 		indent := ""
 		if r.depth > 0 {
 			indent = strings.Repeat("  ", r.depth-1) + "└ "
@@ -785,12 +845,20 @@ func (m *tuiModel) listLines(w, body int) []string {
 		if dn, n := subtaskProgress(m.data.Tasks, t.ID); n > 0 {
 			desc += fmt.Sprintf(" (%d/%d)", dn, n)
 		}
+		if t.Assignee != "" {
+			desc += " → " + t.Assignee
+		}
 		meta := ""
 		overdue := false
 		switch {
-		case t.Done && t.CompletedAt != nil:
+		case t.Closed() && t.CompletedAt != nil:
 			meta = relTime(*t.CompletedAt, now)
-		case t.InProgress && t.StartedAt != nil:
+		case st == StatusBlocked:
+			meta = "blocked"
+			if len(t.BlockedBy) > 0 {
+				meta = fmt.Sprintf("waits on %d", len(t.BlockedBy))
+			}
+		case st == StatusInProgress && t.StartedAt != nil:
 			meta = relTime(*t.StartedAt, now)
 		case t.DueDate != nil:
 			meta = t.DueDate.Format("Jan 02")
@@ -804,19 +872,13 @@ func (m *tuiModel) listLines(w, body int) []string {
 			lines = append(lines, reverse(l+strings.Repeat(" ", max(w-runeLen(l), 0))))
 			continue
 		}
-		style := plain
-		switch t.State() {
-		case "in_progress":
-			style = fg(hexActive)
-		case "done":
-			style = faint
-		}
+		style := statusStyle(st)
 		metaStyle := faint
-		if overdue {
+		if overdue || st == StatusBlocked {
 			metaStyle = fg(hexHigh)
 		}
 		l := row(w, left, meta+" ", style, metaStyle)
-		if pr := priorityLabel(t.Priority); pr != " " && t.State() != "done" {
+		if pr := priorityLabel(t.Priority); pr != " " && !t.Closed() {
 			needle := t.ID + " " + pr + "  "
 			l = strings.Replace(l, needle, t.ID+" "+fg(priorityHex(t.Priority))(pr)+"  ", 1)
 		}
@@ -844,26 +906,50 @@ func (m *tuiModel) detailLines(w int) []string {
 		add(bold(l))
 	}
 	add("")
-	state := strings.ReplaceAll(t.State(), "_", " ")
-	if t.InProgress && t.StartedAt != nil {
+	st := t.State()
+	state := statusLabels[st]
+	if st == StatusInProgress && t.StartedAt != nil {
 		state += " · started " + relTime(*t.StartedAt, now)
 	}
-	if t.Done && t.CompletedAt != nil {
+	if t.Closed() && t.CompletedAt != nil {
 		state += " · " + relTime(*t.CompletedAt, now)
 	}
-	stateStyle := plain
-	switch t.State() {
-	case "in_progress":
-		stateStyle = fg(hexActive)
-	case "done":
-		stateStyle = fg(hexDone)
+	field("Status", state, statusStyle(st))
+	if st == StatusBlocked {
+		if t.BlockedReason != "" {
+			for i, l := range wrapText(t.BlockedReason, w-9) {
+				label := "Why"
+				if i > 0 {
+					label = ""
+				}
+				field(label, l, fg(hexHigh))
+			}
+		}
+		for i, b := range t.BlockedBy {
+			label := "Waits on"
+			if i > 0 {
+				label = ""
+			}
+			field(label, m.taskLabel(b), plain)
+		}
 	}
-	field("Status", state, stateStyle)
+	for _, x := range m.data.Tasks {
+		if x.State() == StatusBlocked {
+			for _, b := range x.BlockedBy {
+				if b == t.ID {
+					field("Blocks", m.taskLabel(x.ID), faint)
+				}
+			}
+		}
+	}
+	if t.Assignee != "" {
+		field("Assignee", t.Assignee, fg(actorHex(t.Assignee)))
+	}
 	field("Priority", orNone(t.Priority), fg(priorityHex(t.Priority)))
 	due, dueStyle := "—", faint
 	if t.DueDate != nil {
 		due, dueStyle = t.DueDate.Format("2006-01-02"), plain
-		if !t.Done && t.DueDate.Before(now) {
+		if !t.Closed() && t.DueDate.Before(now) {
 			due, dueStyle = due+" (overdue)", fg(hexHigh)
 		}
 	}
@@ -882,7 +968,13 @@ func (m *tuiModel) detailLines(w int) []string {
 		}
 		field("Parent", parent, plain)
 	}
-	field("ID", t.ID+" · created "+t.CreatedAt.Format("2006-01-02 15:04"), faint)
+	field("ID", t.ID+" · created "+t.CreatedAt.Format("2006-01-02 15:04")+"  (y copies)", faint)
+	if t.Details != "" {
+		add("", bold("DETAILS")+faint("  (E edits)"))
+		for _, l := range wrapText(t.Details, w) {
+			add(l)
+		}
+	}
 
 	var kids []Task
 	for _, x := range m.data.Tasks {
@@ -894,14 +986,7 @@ func (m *tuiModel) detailLines(w int) []string {
 		dn, n := subtaskProgress(m.data.Tasks, t.ID)
 		add("", bold(fmt.Sprintf("SUBTASKS %d/%d", dn, n)))
 		for _, k := range sortTasks(kids) {
-			mark := "· "
-			switch k.State() {
-			case "done":
-				mark = "✓ "
-			case "in_progress":
-				mark = "▶ "
-			}
-			add(trunc(mark+k.ID+" "+k.Description, w))
+			add(statusStyle(k.State())(trunc(statusGlyph(k.State())+" "+k.ID+" "+k.Description, w)))
 		}
 	}
 
@@ -941,6 +1026,31 @@ func (m *tuiModel) detailLines(w int) []string {
 	return lines
 }
 
+func statusStyle(st string) func(string) string {
+	switch st {
+	case StatusInProgress:
+		return fg(hexActive)
+	case StatusReview:
+		return fg(hexReview)
+	case StatusBlocked:
+		return fg(hexHigh)
+	case StatusDone, StatusCancelled:
+		return faint
+	default:
+		return plain
+	}
+}
+
+// taskLabel renders "a1b2c3d4 Title (Status)" for a related task.
+func (m *tuiModel) taskLabel(id string) string {
+	for _, x := range m.data.Tasks {
+		if x.ID == id {
+			return statusGlyph(x.State()) + " " + id + " " + x.Description + " (" + statusLabels[x.State()] + ")"
+		}
+	}
+	return id + " (deleted)"
+}
+
 func actorHex(a string) string {
 	switch a {
 	case "claude":
@@ -972,7 +1082,7 @@ func (m *tuiModel) activityLines(w, body int) []string {
 		}
 		tsCol := fmt.Sprintf(" %-6s ", ts)
 		actorCol := fmt.Sprintf("%-8s ", trunc(e.Actor, 8))
-		actionCol := fmt.Sprintf("%-6s ", e.Action)
+		actionCol := fmt.Sprintf("%-7s ", e.Action)
 		rest := trunc(e.TaskID+" "+text, w-runeLen(tsCol+actorCol+actionCol))
 		lines = append(lines, faint(tsCol)+fg(actorHex(e.Actor))(actorCol)+fg(actionHex(e.Action))(actionCol)+rest)
 	}
@@ -984,7 +1094,10 @@ func helpLines(w int) []string {
 		{"↑ ↓  j k", "move between tasks (PgUp/PgDn, g/G for top/bottom)"},
 		{"Enter", "show/hide details (narrow terminals)"},
 		{"space  s", "start / pause the selected task"},
+		{"R", "send to review (again: back to in progress)"},
+		{"b", "block (asks for blocking task IDs and/or a reason); on a blocked task: unblock"},
 		{"x  d", "mark done / reopen"},
+		{"X", "cancel (asks for an optional reason)"},
 		{"a", "add a task   (quick syntax: +tag @ctx !high !med !low)"},
 		{"A", "add a subtask under the selected task"},
 		{"e", "edit title"},
@@ -993,9 +1106,12 @@ func helpLines(w int) []string {
 		{"u", "set due date (YYYY-MM-DD, today, tomorrow; empty clears)"},
 		{"t", "edit tags"},
 		{"m", "move under another task (parent ID; empty = top level)"},
+		{"o", "assign (claude, human, a name; empty = anyone)"},
+		{"E", "edit details in $EDITOR"},
+		{"y", "copy the task ID to the clipboard"},
 		{"D  Delete", "delete (asks y/n)"},
 		{"/", "filter by text, tag or ID (Esc clears)"},
-		{"c", "show/hide done tasks"},
+		{"c", "show/hide done and cancelled tasks"},
 		{"Tab", "switch to the activity feed"},
 		{"r", "reload now (it also reloads by itself on every change)"},
 		{"q  Ctrl+C", "quit"},
@@ -1010,6 +1126,80 @@ func helpLines(w int) []string {
 
 // ---------- main loop ----------
 
+// keyReader reads raw keyboard input on its own goroutine. When the input is
+// pollable (/dev/tty on Unix) it can be paused, so a child process such as
+// $EDITOR gets the keyboard to itself.
+type keyReader struct {
+	f        *os.File
+	pausable bool
+	keys     chan []byte
+	pause    chan chan struct{}
+	resume   chan struct{}
+}
+
+func newKeyReader() *keyReader {
+	r := &keyReader{f: os.Stdin, keys: make(chan []byte, 16), pause: make(chan chan struct{}), resume: make(chan struct{})}
+	if tty, err := os.OpenFile("/dev/tty", os.O_RDONLY, 0); err == nil {
+		if tty.SetReadDeadline(time.Now().Add(time.Hour)) == nil {
+			r.f, r.pausable = tty, true
+		} else {
+			tty.Close()
+		}
+	}
+	go r.loop()
+	return r
+}
+
+func (r *keyReader) loop() {
+	buf := make([]byte, 4096)
+	for {
+		if r.pausable {
+			select {
+			case ack := <-r.pause:
+				ack <- struct{}{}
+				<-r.resume
+				continue
+			default:
+			}
+			r.f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		}
+		n, err := r.f.Read(buf)
+		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				continue
+			}
+			close(r.keys)
+			return
+		}
+		chunk := make([]byte, n)
+		copy(chunk, buf[:n])
+		r.keys <- chunk
+	}
+}
+
+// suspend stops reading until the returned function is called.
+func (r *keyReader) suspend() func() {
+	ack := make(chan struct{})
+	r.pause <- ack
+	<-ack
+	return func() { r.resume <- struct{}{} }
+}
+
+// editorCommand picks $VISUAL, $EDITOR, or the first of nano/vim/vi found.
+func editorCommand() string {
+	for _, e := range []string{os.Getenv("VISUAL"), os.Getenv("EDITOR")} {
+		if strings.TrimSpace(e) != "" {
+			return e
+		}
+	}
+	for _, e := range []string{"nano", "vim", "vi"} {
+		if _, err := exec.LookPath(e); err == nil {
+			return e
+		}
+	}
+	return "vi"
+}
+
 func runTUI() {
 	outFd, inFd := int(os.Stdout.Fd()), int(os.Stdin.Fd())
 	if !term.IsTerminal(inFd) {
@@ -1022,31 +1212,16 @@ func runTUI() {
 	defer term.Restore(inFd, old)
 	forceHumanActor()
 
-	fmt.Print("\x1b[?1049h\x1b[?25l")
-	defer fmt.Print("\x1b[?25h\x1b[?1049l")
+	const enterScreen, leaveScreen = "\x1b[?1049h\x1b[?25l", "\x1b[?25h\x1b[?1049l"
+	fmt.Print(enterScreen)
+	defer fmt.Print(leaveScreen)
 
-	keys := make(chan []byte, 16)
-	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := os.Stdin.Read(buf)
-			if err != nil {
-				close(keys)
-				return
-			}
-			chunk := make([]byte, n)
-			copy(chunk, buf[:n])
-			keys <- chunk
-		}
-	}()
+	reader := newKeyReader()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, os.Interrupt)
 
 	w, h, _ := term.GetSize(outFd)
 	m := newTUI(w, h)
-	stamp := fileStamp()
-	ticker := time.NewTicker(400 * time.Millisecond)
-	defer ticker.Stop()
 	lastDraw := ""
 	draw := func() {
 		frame := "\x1b[H" + strings.Join(m.view_(), "\x1b[K\r\n") + "\x1b[K\x1b[J"
@@ -1055,10 +1230,54 @@ func runTUI() {
 			lastDraw = frame
 		}
 	}
+
+	if reader.pausable {
+		m.editDetails = func(t Task) error {
+			resume := reader.suspend()
+			defer resume()
+			term.Restore(inFd, old)
+			fmt.Print(leaveScreen)
+			defer func() {
+				term.MakeRaw(inFd)
+				fmt.Print(enterScreen)
+				lastDraw = ""
+			}()
+
+			f, err := os.CreateTemp("", "scope-"+t.ID+"-*.md")
+			if err != nil {
+				return err
+			}
+			defer os.Remove(f.Name())
+			f.WriteString(t.Details)
+			f.Close()
+			cmd := exec.Command("sh", "-c", editorCommand()+` "$1"`, "scope-editor", f.Name())
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = reader.f, os.Stdout, os.Stderr
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("editor: %w", err)
+			}
+			data, err := os.ReadFile(f.Name())
+			if err != nil {
+				return err
+			}
+			if text := strings.TrimRight(string(data), " \n\t"); text != t.Details {
+				if _, err := opPatch(t.ID, TaskPatch{Details: &text}); err != nil {
+					return err
+				}
+				m.flash("Details saved", false)
+			} else {
+				m.flash("Details unchanged", false)
+			}
+			return nil
+		}
+	}
+
+	stamp := fileStamp()
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
 	draw()
 	for !m.quit {
 		select {
-		case chunk, ok := <-keys:
+		case chunk, ok := <-reader.keys:
 			if !ok {
 				return
 			}

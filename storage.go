@@ -28,6 +28,9 @@ func InitScope() error {
 // directory and renames it over tasks.json, so concurrent readers (watch,
 // serve, statusline) never observe a half-written file.
 func SaveTasks(tasks []Task) error {
+	for i := range tasks {
+		tasks[i].normalize()
+	}
 	data, err := json.MarshalIndent(tasks, "", "  ")
 	if err != nil {
 		return err
@@ -77,6 +80,7 @@ func LoadTasks() ([]Task, error) {
 		if tasks[i].CompletedAt != nil && tasks[i].CompletedAt.IsZero() {
 			tasks[i].CompletedAt = nil
 		}
+		tasks[i].normalize() // derive status for files written before v4.2
 	}
 	return tasks, nil
 }

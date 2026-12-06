@@ -129,6 +129,7 @@ func faint(s string) string { return p.String(s).Faint().String() }
 
 const (
 	hexActive  = "#5FAFFF"
+	hexReview  = "#AF87FF"
 	hexDone    = "#00D75F"
 	hexPending = "#FFA500"
 	hexMuted   = "#808080"
@@ -167,11 +168,17 @@ func renderDashboard(d dashData, width, height int) []string {
 	// Header.
 	add(row(w, "SCOPE  "+d.Project, "updated "+d.Now.Format("15:04:05"),
 		func(x string) string { return bold(fg(hexID)(x)) }, faint))
-	summary := fmt.Sprintf("%3.0f%%  %d/%d done", s.ProgressPct, s.Done, s.Total)
+	summary := fmt.Sprintf("%3.0f%%  %d/%d done", s.ProgressPct, s.Done, s.Total-s.Cancelled)
 	if s.InProgress > 0 {
 		summary += fmt.Sprintf(" · %d in progress", s.InProgress)
 	}
-	summary += fmt.Sprintf(" · %d pending", s.Pending-s.InProgress)
+	if s.Review > 0 {
+		summary += fmt.Sprintf(" · %d to review", s.Review)
+	}
+	if s.Blocked > 0 {
+		summary += fmt.Sprintf(" · %d blocked", s.Blocked)
+	}
+	summary += fmt.Sprintf(" · %d to do", s.Todo)
 	if s.Overdue > 0 {
 		summary += fmt.Sprintf(" · %d overdue", s.Overdue)
 	}
@@ -196,10 +203,11 @@ func renderDashboard(d dashData, width, height int) []string {
 	// Collect sections.
 	var active, open, recentDone []Task
 	for _, t := range d.Tasks {
-		switch {
-		case t.Done:
+		switch t.State() {
+		case StatusDone:
 			recentDone = append(recentDone, t)
-		case t.InProgress:
+		case StatusCancelled:
+		case StatusInProgress:
 			active = append(active, t)
 			open = append(open, t)
 		default:
@@ -271,10 +279,7 @@ func renderDashboard(d dashData, width, height int) []string {
 				break
 			}
 			t := r.Task
-			marker, style := "  ", plain
-			if t.InProgress {
-				marker, style = "▶ ", fg(hexActive)
-			}
+			marker, style := statusGlyph(t.State())+" ", statusStyle(t.State())
 			indent := ""
 			if r.Depth > 0 {
 				indent = strings.Repeat("  ", r.Depth-1) + "└ "
@@ -284,7 +289,17 @@ func renderDashboard(d dashData, width, height int) []string {
 				desc += fmt.Sprintf(" (%d/%d)", dn, n)
 			}
 			right := ""
-			if t.DueDate != nil {
+			switch {
+			case t.State() == StatusBlocked && t.BlockedReason != "":
+				right = "blocked: " + trunc(t.BlockedReason, 30)
+			case t.State() == StatusBlocked:
+				right = fmt.Sprintf("waits on %d", len(t.BlockedBy))
+			case t.State() == StatusReview:
+				right = "to review"
+			case t.Assignee != "":
+				right = "→ " + t.Assignee
+			}
+			if t.DueDate != nil && right == "" {
 				right = t.DueDate.Format("2006-01-02")
 				if t.DueDate.Before(d.Now) {
 					right = "overdue " + right
@@ -334,7 +349,7 @@ func renderDashboard(d dashData, width, height int) []string {
 			}
 			tsCol := fmt.Sprintf("%-6s ", ts)
 			actorCol := fmt.Sprintf("%-7s ", trunc(e.Actor, 7))
-			actionCol := fmt.Sprintf("%-6s ", e.Action)
+			actionCol := fmt.Sprintf("%-7s ", e.Action)
 			body := trunc(text, w-runeLen(tsCol+actorCol+actionCol))
 			add(faint(tsCol) + fg(hexID)(actorCol) + fg(actionHex(e.Action))(actionCol) + body)
 		}

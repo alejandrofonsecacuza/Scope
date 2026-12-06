@@ -201,3 +201,78 @@ func TestTUI_navigationSkipsHeaders(t *testing.T) {
 		t.Errorf("page up should land on first task")
 	}
 }
+
+func TestTUI_statusKeys(t *testing.T) {
+	inTempScope(t)
+	t.Setenv("SCOPE_ACTOR", "human")
+	m := newTUI(120, 30)
+	typeKeys(m, "aBlocker task\r")
+	blocker := m.sel
+	typeKeys(m, "aDependent task\r")
+	dep := m.sel
+	get := func(id string) Task {
+		tasks, _ := LoadTasks()
+		for _, x := range tasks {
+			if x.ID == id {
+				return x
+			}
+		}
+		t.Fatalf("task %s not found", id)
+		return Task{}
+	}
+
+	// b: chained prompts (blockers, then reason).
+	typeKeys(m, "b"+blocker[:5]+"\rwaiting on API\r")
+	if d := get(dep); d.State() != StatusBlocked || len(d.BlockedBy) != 1 || d.BlockedBy[0] != blocker || d.BlockedReason != "waiting on API" {
+		t.Fatalf("block: %+v (status %q)", d, m.status)
+	}
+	// b with neither blockers nor a reason is an error.
+	m.sel = blocker
+	typeKeys(m, "b\r\r")
+	if get(blocker).State() == StatusBlocked || !m.statusErr {
+		t.Errorf("empty block should fail, status %q", m.status)
+	}
+	// o: assignee.
+	typeKeys(m, "oclaude\r")
+	if get(blocker).Assignee != "claude" {
+		t.Errorf("assignee not set")
+	}
+	// R: review, then again back to in progress.
+	typeKeys(m, "R")
+	if s := get(blocker).State(); s != StatusReview {
+		t.Errorf("R: %s", s)
+	}
+	typeKeys(m, "R")
+	if s := get(blocker).State(); s != StatusInProgress {
+		t.Errorf("R again: %s", s)
+	}
+	// E: details through the editor hook.
+	m.editDetails = func(task Task) error {
+		text := "## Plan\nstep one"
+		_, err := opPatch(task.ID, TaskPatch{Details: &text})
+		return err
+	}
+	typeKeys(m, "E")
+	if get(blocker).Details == "" {
+		t.Errorf("details not saved")
+	}
+	// X: cancel with a reason; the dependent stays blocked because it has a reason.
+	typeKeys(m, "Xnot needed\r")
+	if b := get(blocker); b.State() != StatusCancelled || len(b.Notes) == 0 {
+		t.Errorf("cancel: %+v", b)
+	}
+	// b on a blocked task unblocks it.
+	m.sel = dep
+	typeKeys(m, "b")
+	if d := get(dep); d.State() != StatusPending || len(d.BlockedBy) != 0 || d.BlockedReason != "" {
+		t.Errorf("unblock: %+v", d)
+	}
+	for _, size := range [][2]int{{40, 10}, {120, 30}} {
+		m.w, m.h = size[0], size[1]
+		m.showDone = true
+		m.reload()
+		if lines := m.view_(); len(lines) != size[1] {
+			t.Errorf("%v: %d lines", size, len(lines))
+		}
+	}
+}
