@@ -3,179 +3,273 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="scope-token" content="__SCOPE_TOKEN__">
 <title>scope</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='%233b82f6' stroke-width='2.5'/><circle cx='8' cy='8' r='2' fill='%233b82f6'/></svg>">
 <style>
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --ink: #1c1d1f; --muted: #6b6f76; --faint: #9a9ea5;
-    --line: #e6e6e2; --hover: #f2f2ef;
+    --bg: #f5f5f3; --panel: #ffffff; --col: #ececea; --ink: #1c1d1f; --muted: #62666d; --faint: #9a9ea5;
+    --line: #e3e3df; --hover: #f2f2ef; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 1px 1px rgba(0,0,0,.04);
+    --lift: 0 8px 24px rgba(0,0,0,.12);
     --active: #2f6fdf; --active-bg: #eaf1fd;
     --done: #1f9d55; --done-bg: #e7f6ee;
-    --high: #d64545; --medium: #c98a0b; --low: #8a8f98;
+    --high: #d64545; --medium: #c98a0b; --low: #7c8591;
+    --high-bg: #fdeaea; --medium-bg: #fcf3dd; --low-bg: #eef0f3;
     --claude: #b4572e; --claude-bg: #fbeee7; --human: #2f6fdf; --human-bg: #eaf1fd;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141517; --panel: #1b1c1f; --ink: #e8e8e6; --muted: #a0a3a9; --faint: #6f737a;
-      --line: #2a2b2f; --hover: #222327;
+      --bg: #131416; --panel: #1c1d20; --col: #18191b; --ink: #e8e8e6; --muted: #a3a6ac; --faint: #6f737a;
+      --line: #2b2c30; --hover: #24252a; --shadow: 0 1px 2px rgba(0,0,0,.4); --lift: 0 10px 28px rgba(0,0,0,.5);
       --active: #6ea2ff; --active-bg: #1d2a42;
       --done: #4cc685; --done-bg: #17301f;
       --high: #f07070; --medium: #e0b040; --low: #8a8f98;
+      --high-bg: #3a1e1e; --medium-bg: #3a3018; --low-bg: #26282c;
       --claude: #e58a5f; --claude-bg: #3a2419; --human: #6ea2ff; --human-bg: #1d2a42;
     }
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
-  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 28px 60px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 
-  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .app { display: flex; flex-direction: column; height: 100%; }
+  header { padding: 18px 24px 0; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
   .title { display: flex; align-items: baseline; gap: 12px; }
-  h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+  h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
   .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
   .live.on .dot { background: var(--done); box-shadow: 0 0 0 3px var(--done-bg); }
   .live.off .dot { background: var(--high); }
-  .stats { display: flex; gap: 22px; flex-wrap: wrap; }
-  .stat b { display: block; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .stat span { font-size: 12px; color: var(--muted); }
-  .stat.active b { color: var(--active); }
+  .stats { display: flex; gap: 20px; align-items: center; }
+  .stat { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); }
+  .stat b { font-size: 16px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
   .stat.overdue b { color: var(--high); }
-
-  .progress { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; margin-bottom: 26px; }
+  .progress { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 14px 0 14px; }
   .progress i { display: block; height: 100%; background: var(--done); border-radius: 99px; transition: width .5s ease; }
 
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
-  @media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 14px; }
+  .search { flex: 0 1 260px; min-width: 160px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 99px; padding: 3px 10px; }
+  .chip.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  .spacer { flex: 1; }
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 12px; font-size: 13px; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .btn.primary:hover { opacity: .9; }
+  .btn.danger { color: var(--high); }
+  .btn.on { background: var(--hover); }
+  kbd { font: 11px var(--mono); color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .ro { font-size: 12px; color: var(--muted); background: var(--hover); border-radius: 6px; padding: 3px 8px; }
 
-  section { margin-bottom: 28px; }
-  h2 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  h2 small { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--faint); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-  .empty { padding: 18px; color: var(--faint); font-size: 13px; }
+  main { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 0 24px 20px; }
+  .board { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr)); gap: 14px; overflow-x: auto; }
+  .column { display: flex; flex-direction: column; min-height: 0; background: var(--col); border-radius: 12px; border: 1px solid transparent; transition: border-color .15s, background .15s; }
+  .column.drop { border-color: var(--active); background: var(--active-bg); }
+  .col-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+  .col-head h2 { margin: 0; font-size: 13px; font-weight: 650; }
+  .col-head .n { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .col-head .mark { width: 8px; height: 8px; border-radius: 50%; }
+  .col-pending .mark { border: 2px solid var(--faint); }
+  .col-in_progress .mark { background: var(--active); }
+  .col-done .mark { background: var(--done); }
+  .col-head .add { margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; border-radius: 6px; }
+  .col-head .add:hover { background: var(--hover); color: var(--ink); }
+  .cards { flex: 1; min-height: 60px; overflow-y: auto; padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .col-empty { color: var(--faint); font-size: 12px; text-align: center; padding: 18px 8px; border: 1px dashed var(--line); border-radius: 10px; }
+  .more { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 6px; }
 
-  .now { display: grid; gap: 10px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--active); border-radius: 10px; padding: 14px 16px; }
-  .card .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-  .card .desc { font-size: 15px; font-weight: 600; }
-  .card .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .notes { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-  .notes li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 13px; }
-  .notes .when { font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .quick { display: flex; flex-direction: column; gap: 6px; background: var(--panel); border-radius: 10px; padding: 10px; box-shadow: var(--shadow); }
+  .quick input { border: 0; outline: none; background: transparent; padding: 2px 0; }
+  .quick small { color: var(--faint); font-size: 11px; }
 
-  .id { font: 12px var(--mono); color: var(--faint); }
-  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; line-height: 1.6; }
+  .card { position: relative; background: var(--panel); border-radius: 10px; padding: 10px 12px 10px 14px; box-shadow: var(--shadow); cursor: grab; border: 1px solid transparent; }
+  .card::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: transparent; }
+  .card.p-high::before { background: var(--high); } .card.p-medium::before { background: var(--medium); } .card.p-low::before { background: var(--low); }
+  .card:hover { border-color: var(--line); }
+  .card.sel { border-color: var(--active); }
+  .card.dragging { opacity: .45; }
+  .card.flash { animation: flash 1.6s ease; }
+  .card.is-done .c-title { color: var(--muted); }
+  .c-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .c-id { font: 11px var(--mono); color: var(--faint); }
+  .pri { border: 0; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 99px; line-height: 18px; background: var(--hover); color: var(--faint); }
+  .pri.high { background: var(--high-bg); color: var(--high); } .pri.medium { background: var(--medium-bg); color: var(--medium); } .pri.low { background: var(--low-bg); color: var(--low); }
+  .c-due { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .c-due.overdue { color: var(--high); font-weight: 600; }
+  .c-title { font-weight: 550; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .c-parent { font-size: 12px; color: var(--faint); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-note { font-size: 12px; color: var(--muted); margin-top: 6px; padding-left: 8px; border-left: 2px solid var(--line); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .c-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; font-size: 11px; color: var(--faint); }
+  .c-foot:empty { display: none; }
+  .tag { color: var(--muted); }
+  .sub { display: inline-flex; align-items: center; gap: 5px; }
+  .sub .bar { width: 36px; height: 4px; border-radius: 99px; background: var(--line); overflow: hidden; }
+  .sub .bar i { display: block; height: 100%; background: var(--done); }
+  .c-when { margin-left: auto; }
+
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 99px; line-height: 18px; }
   .actor-claude { color: var(--claude); background: var(--claude-bg); }
   .actor-human { color: var(--human); background: var(--human-bg); }
   .actor-other { color: var(--muted); background: var(--hover); }
 
-  .rows { list-style: none; margin: 0; padding: 4px 0; }
-  .row { display: grid; grid-template-columns: 18px 64px 1fr auto; gap: 10px; align-items: center; padding: 7px 14px; cursor: pointer; }
-  .row:hover { background: var(--hover); }
-  .row .pri { width: 8px; height: 8px; border-radius: 50%; justify-self: center; }
-  .pri.high { background: var(--high); } .pri.medium { background: var(--medium); } .pri.low { background: var(--low); } .pri.none { border: 1.5px solid var(--line); }
-  .row .text { min-width: 0; }
-  .row .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row.is-active .label { color: var(--active); font-weight: 600; }
-  .row.is-done .label { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
-  .row .sub { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .right { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .tag { font-size: 11px; color: var(--muted); }
-  .due.overdue { color: var(--high); font-weight: 600; }
-  .count { font-variant-numeric: tabular-nums; color: var(--faint); font-size: 12px; }
-  .detail { padding: 2px 14px 12px 106px; }
-  .detail .notes li { grid-template-columns: auto 1fr auto; }
-  .detail .none { font-size: 12px; color: var(--faint); }
-
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; }
-  .chip { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 99px; padding: 2px 10px; cursor: pointer; }
-  .chip.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-
-  details > summary { list-style: none; cursor: pointer; }
-  details > summary::-webkit-details-marker { display: none; }
-  details > summary h2 { justify-content: flex-start; gap: 8px; }
-  details > summary h2::after { margin-left: auto; content: "show"; font-size: 11px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--faint); }
-  details[open] > summary h2::after { content: "hide"; }
-
-  .feed { list-style: none; margin: 0; padding: 6px 0; max-height: calc(100vh - 220px); overflow: auto; }
-  .feed li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-  .feed li:last-child { border-bottom: 0; }
+  /* Activity panel */
+  .activity { width: 320px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .activity[hidden] { display: none; }
+  .activity h2 { margin: 0; padding: 12px 14px 6px; font-size: 13px; font-weight: 650; }
+  .activity .chips { padding: 0 14px 8px; }
+  .feed { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; flex: 1; }
+  .feed li { display: grid; grid-template-columns: 50px 1fr; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; }
   .feed .t { font: 11px var(--mono); color: var(--faint); padding-top: 2px; white-space: nowrap; }
-  .feed .what { font-size: 13px; }
   .feed .act { font-weight: 600; }
   .act-done { color: var(--done); } .act-start { color: var(--active); } .act-rm { color: var(--high); } .act-add { color: var(--medium); }
   .feed .d { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .feed button.linkish { border: 0; background: none; padding: 0; text-align: left; color: inherit; }
+  .feed button.linkish:hover { text-decoration: underline; }
 
-  @media (max-width: 640px) {
-    .wrap { padding: 18px 14px 40px; }
-    header { align-items: flex-start; }
-    .stats { gap: 16px; }
-    .row { grid-template-columns: 14px minmax(0, 1fr); row-gap: 2px; padding: 8px 12px; }
-    .row .id { display: none; }
-    .row .right { grid-column: 2; flex-wrap: wrap; white-space: normal; }
-    .detail { padding-left: 38px; }
-    .card .top { flex-wrap: wrap; }
+  /* Drawer */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.18); }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); background: var(--panel); box-shadow: var(--lift); display: flex; flex-direction: column; }
+  .drawer[hidden], .scrim[hidden] { display: none; }
+  .d-head { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .d-head .c-id { font-size: 12px; }
+  .d-head .x { margin-left: auto; border: 0; background: transparent; font-size: 20px; line-height: 1; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
+  .d-head .x:hover { background: var(--hover); }
+  .d-body { flex: 1; overflow-y: auto; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 16px; }
+  .d-title { width: 100%; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; margin: -6px -8px 0; font-size: 18px; font-weight: 600; resize: none; background: transparent; line-height: 1.35; }
+  .d-title:hover { border-color: var(--line); }
+  .d-title:focus { border-color: var(--active); outline: none; background: var(--panel); }
+  .field { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: center; }
+  .field > label { font-size: 12px; color: var(--muted); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; padding: 4px 10px; font-size: 12px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--ink); color: var(--panel); }
+  .inp { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .row2 { display: flex; gap: 6px; align-items: center; }
+  h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .subs { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
+  .subs li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  .subs li.done span { color: var(--muted); text-decoration: line-through; }
+  .subs button.linkish { border: 0; background: none; padding: 0; text-align: left; flex: 1; }
+  .subs button.linkish:hover { text-decoration: underline; }
+  .notes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+  .notes li { font-size: 13px; }
+  .notes .meta { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--faint); margin-bottom: 2px; }
+  textarea.inp { resize: vertical; min-height: 56px; }
+  .hist { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--muted); display: grid; gap: 4px; }
+  .hist .t { font-family: var(--mono); color: var(--faint); margin-right: 6px; }
+  .d-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--faint); }
+
+  .toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: grid; gap: 8px; z-index: 10; }
+  .toast { background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: var(--lift); }
+  .toast.err { background: var(--high); color: #fff; }
+
+  .help { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.25); }
+  .help[hidden] { display: none; }
+  .help .box { background: var(--panel); border-radius: 12px; padding: 18px 22px; box-shadow: var(--lift); min-width: 300px; }
+  .help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 10px 0 0; font-size: 13px; }
+  .help dd { margin: 0; color: var(--muted); }
+
+  @keyframes flash { from { box-shadow: 0 0 0 2px var(--active); } to { box-shadow: var(--shadow); } }
+  @media (prefers-reduced-motion: reduce) { .card.flash { animation: none; } .progress i, .column { transition: none; } }
+  @media (max-width: 1100px) { .activity { display: none; } }
+  @media (max-width: 760px) {
+    header { padding: 14px 14px 0; }
+    main { padding: 0 14px 14px; }
+    .board { grid-template-columns: repeat(3, minmax(260px, 86vw)); scroll-snap-type: x mandatory; }
+    .column { scroll-snap-align: start; }
+    .stats { gap: 12px; }
   }
-  .flash { animation: flash 1.6s ease; }
-  @keyframes flash { from { background: var(--active-bg); } to { background: transparent; } }
-  @media (prefers-reduced-motion: reduce) { .flash { animation: none; } .progress i { transition: none; } }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="app">
   <header>
-    <div>
+    <div class="top">
       <div class="title"><h1 id="project">scope</h1><span class="live" id="live"><span class="dot"></span><span id="live-text">connecting</span></span></div>
+      <div class="stats" id="stats"></div>
     </div>
-    <div class="stats" id="stats"></div>
+    <div class="progress"><i id="bar" style="width:0"></i></div>
+    <div class="toolbar">
+      <input class="search" id="search" type="search" placeholder="Search tasks and notes" aria-label="Search">
+      <div class="chips" id="prio-chips"></div>
+      <span class="sep"></span>
+      <div class="chips" id="tag-chips"></div>
+      <span class="spacer"></span>
+      <span class="ro" id="ro" hidden>read-only</span>
+      <button class="btn" id="toggle-activity" title="Toggle activity (a)">Activity</button>
+      <button class="btn" id="help-btn" title="Keyboard shortcuts (?)">?</button>
+      <button class="btn primary" id="new-btn" title="New task (n)">New task</button>
+    </div>
   </header>
-  <div class="progress"><i id="bar" style="width:0"></i></div>
-
-  <div class="grid">
-    <main>
-      <section id="now-section">
-        <h2>In progress</h2>
-        <div class="now" id="now"></div>
-      </section>
-      <section>
-        <h2>Plan <small id="plan-count"></small></h2>
-        <div class="chips" id="tags"></div>
-        <div class="panel"><ul class="rows" id="plan"></ul></div>
-      </section>
-      <details id="done-wrap">
-        <summary><h2>Done <small id="done-count"></small></h2></summary>
-        <div class="panel"><ul class="rows" id="done"></ul></div>
-      </details>
-    </main>
-    <aside>
-      <section>
-        <h2>Activity</h2>
-        <div class="chips" id="actors"></div>
-        <div class="panel"><ul class="feed" id="feed"></ul></div>
-      </section>
+  <main>
+    <div class="board" id="board"></div>
+    <aside class="activity" id="activity">
+      <h2>Activity</h2>
+      <div class="chips" id="actor-chips"></div>
+      <ul class="feed" id="feed"></ul>
     </aside>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Task details" hidden></aside>
+<div class="help" id="help" hidden>
+  <div class="box">
+    <strong>Keyboard shortcuts</strong>
+    <dl>
+      <dt><kbd>n</kbd></dt><dd>New task</dd>
+      <dt><kbd>/</kbd></dt><dd>Search</dd>
+      <dt><kbd>a</kbd></dt><dd>Toggle activity</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between cards</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move card to previous / next column</dd>
+      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>0</kbd></dt><dd>Priority high / medium / low / none</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Open card</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+    </dl>
+    <p style="font-size:12px;color:var(--muted);margin:14px 0 0">Quick add understands <code>+tag</code>, <code>@context</code> and <code>!high</code> / <code>!med</code> / <code>!low</code>.</p>
   </div>
 </div>
+<div class="toasts" id="toasts"></div>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-let state = null, prev = new Map(), expanded = new Set(), tagFilter = null, actorFilter = null;
+const TOKEN = document.querySelector('meta[name="scope-token"]').content;
+const STATES = [["pending", "To do"], ["in_progress", "In progress"], ["done", "Done"]];
+const PRIOS = ["high", "medium", "low", ""];
+const PRIO_LABEL = { high: "High", medium: "Medium", low: "Low", "": "None" };
 
-// Tiny DOM builder: children are nodes or strings (set as text, never HTML).
+let state = null, prevKeys = new Map();
+const ui = {
+  search: "", tag: null, prio: null, actor: null,
+  open: null,          // task id shown in the drawer
+  adding: null,        // column state with the quick-add form open
+  doneLimit: 30, dragging: null, selected: null, confirmDelete: false,
+  activity: localStorage.getItem("scope.activity") !== "0",
+};
+
+// ---------- helpers ----------
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === "class") n.className = v;
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
-    else n.setAttribute(k, v);
+    else if (k === "value") n.value = v;
+    else n.setAttribute(k, v === true ? "" : v);
   }
   for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
   return n;
 }
-
 function rel(iso) {
   if (!iso) return "";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -187,11 +281,17 @@ function rel(iso) {
 function clock(iso) {
   const d = new Date(iso), now = new Date();
   return d.toDateString() === now.toDateString()
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
     : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
+const ymd = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const shortDate = (iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
+const stateOf = (t) => t.done ? "done" : t.in_progress ? "in_progress" : "pending";
 const actorClass = (a) => a === "claude" ? "actor-claude" : a === "human" ? "actor-human" : "actor-other";
 const actorPill = (a) => a ? el("span", { class: "pill " + actorClass(a) }, a) : null;
+const byId = (id) => state.tasks.find((t) => t.id === id);
+const isOverdue = (t) => !t.done && t.due_date && new Date(t.due_date) < new Date();
+const readOnly = () => !state || state.read_only;
 
 const rank = { high: 0, medium: 1, low: 2, "": 3 };
 function cmp(a, b) {
@@ -202,128 +302,427 @@ function cmp(a, b) {
   if (b.due_date) return 1;
   return new Date(a.created_at) - new Date(b.created_at);
 }
-function tree(tasks) {
-  const ids = new Set(tasks.map((t) => t.id)), kids = new Map(), roots = [], out = [], seen = new Set();
-  for (const t of tasks) {
-    if (t.parent && t.parent !== t.id && ids.has(t.parent)) {
-      if (!kids.has(t.parent)) kids.set(t.parent, []);
-      kids.get(t.parent).push(t);
-    } else roots.push(t);
-  }
-  const walk = (level, depth) => {
-    for (const t of level.sort(cmp)) {
-      if (seen.has(t.id)) continue;
-      seen.add(t.id); out.push([t, depth]); walk(kids.get(t.id) || [], depth + 1);
-    }
-  };
-  walk(roots, 0);
-  for (const t of tasks) if (!seen.has(t.id)) out.push([t, 0]);
-  return out;
-}
-function progress(all, id) {
-  const c = all.filter((t) => t.parent === id);
-  return c.length ? [c.filter((t) => t.done).length, c.length] : null;
+const doneCmp = (a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0);
+function children(id) { return state.tasks.filter((t) => t.parent === id); }
+function descendants(id, acc = new Set()) {
+  for (const c of children(id)) if (!acc.has(c.id)) { acc.add(c.id); descendants(c.id, acc); }
+  return acc;
 }
 
-function notesList(notes, limit) {
-  const list = (notes || []).slice(-limit).reverse();
-  if (!list.length) return null;
-  return el("ul", { class: "notes" }, list.map((n) =>
-    el("li", {}, actorPill(n.actor), el("span", {}, n.text), el("span", { class: "when", title: new Date(n.created_at).toLocaleString() }, rel(n.created_at)))));
+function toast(msg, err) {
+  const n = el("div", { class: "toast" + (err ? " err" : "") }, msg);
+  $("toasts").append(n);
+  setTimeout(() => n.remove(), err ? 5000 : 2200);
 }
 
-function taskRow(t, depth, all) {
-  const isActive = t.in_progress && !t.done;
-  const overdue = !t.done && t.due_date && new Date(t.due_date) < new Date();
-  const pr = progress(all, t.id);
-  const last = (t.notes || []).at(-1);
-  const changed = prev.size && prev.get(t.id) !== stateKey(t);
-  const li = el("li", {},
-    el("div", {
-      class: "row" + (isActive ? " is-active" : "") + (t.done ? " is-done" : "") + (changed ? " flash" : ""),
-      title: "Click to show notes",
-      onclick: () => { expanded.has(t.id) ? expanded.delete(t.id) : expanded.add(t.id); render(); },
-    },
-      el("span", { class: "pri " + (t.priority || "none"), title: t.priority ? t.priority + " priority" : "no priority" }),
-      el("span", { class: "id" }, t.id),
-      el("div", { class: "text", style: depth ? `padding-left:${depth * 18}px` : null },
-        el("div", { class: "label" }, depth ? "└ " : "", isActive ? "▶ " : "", t.description),
-        last && !expanded.has(t.id) ? el("div", { class: "sub" }, "↳ " + last.text) : null),
-      el("div", { class: "right" },
-        (t.tags || []).map((g) => el("span", { class: "tag" }, g)),
-        pr ? el("span", { class: "count" }, `${pr[0]}/${pr[1]}`) : null,
-        t.due_date && !t.done ? el("span", { class: "due" + (overdue ? " overdue" : "") }, new Date(t.due_date).toISOString().slice(0, 10)) : null,
-        t.done && t.completed_at ? el("span", {}, rel(t.completed_at)) : null)));
-  if (expanded.has(t.id)) {
-    li.append(el("div", { class: "detail" }, notesList(t.notes, 50) || el("div", { class: "none" }, "No notes yet.")));
-  }
-  return li;
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: Object.assign({ "X-Scope-Token": TOKEN }, body ? { "Content-Type": "application/json" } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
 }
-const stateKey = (t) => `${t.done}|${t.in_progress}|${(t.notes || []).length}|${t.description}`;
+// Apply a returned task locally right away; the live stream confirms it.
+function upsert(t) {
+  const i = state.tasks.findIndex((x) => x.id === t.id);
+  if (i >= 0) state.tasks[i] = t; else state.tasks.push(t);
+  recomputeStats();
+  render();
+}
+function recomputeStats() {
+  const now = new Date(), s = { total: state.tasks.length, done: 0, pending: 0, in_progress: 0, overdue: 0 };
+  for (const t of state.tasks) {
+    if (t.done) { s.done++; continue; }
+    if (t.in_progress) s.in_progress++;
+    if (t.due_date && new Date(t.due_date) < now) s.overdue++;
+  }
+  s.pending = s.total - s.done;
+  s.progress_pct = s.total ? s.done / s.total * 100 : 0;
+  state.stats = Object.assign({}, state.stats, s);
+}
+async function patch(id, body, okMsg) {
+  if (readOnly()) return;
+  try { upsert(await api("PATCH", "/api/tasks/" + encodeURIComponent(id), body)); if (okMsg) toast(okMsg); }
+  catch (e) { toast(e.message, true); render(); }
+}
+async function create(spec) {
+  try { const t = await api("POST", "/api/tasks", spec); upsert(t); return t; }
+  catch (e) { toast(e.message, true); return null; }
+}
+async function remove(id) {
+  try {
+    await api("DELETE", "/api/tasks/" + encodeURIComponent(id));
+    state.tasks = state.tasks.filter((t) => t.id !== id);
+    recomputeStats(); closeDrawer(); toast("Task deleted");
+  } catch (e) { toast(e.message, true); }
+}
+
+// "Fix login +auth @backend !high" -> {description, tags, priority}
+function parseQuick(text) {
+  const tags = [], words = []; let priority = "";
+  for (const w of text.trim().split(/\s+/)) {
+    if (!w) continue;
+    const m = /^!(h|high|m|med|medium|l|low)$/i.exec(w);
+    if (/^[+@]\S+$/.test(w)) tags.push(w);
+    else if (m) priority = { h: "high", m: "medium", l: "low" }[m[1][0].toLowerCase()];
+    else words.push(w);
+  }
+  return { description: words.join(" "), tags, priority };
+}
+
+// ---------- filtering ----------
+function matches(t) {
+  if (ui.tag && !(t.tags || []).includes(ui.tag)) return false;
+  if (ui.prio !== null && (t.priority || "") !== ui.prio) return false;
+  if (ui.search) {
+    const q = ui.search.toLowerCase();
+    const hay = [t.id, t.description, ...(t.tags || []), ...(t.notes || []).map((n) => n.text)].join(" ").toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+// ---------- rendering ----------
+const stateKey = (t) => `${stateOf(t)}|${t.priority || ""}|${(t.notes || []).length}|${t.description}`;
 
 function render() {
   if (!state) return;
-  const { tasks, stats, events, project } = state;
+  if (ui.dragging) return; // never rebuild the DOM under an active drag
+  const { stats, project } = state;
   document.title = `(${stats.done}/${stats.total}) ${project} · scope`;
   $("project").textContent = project;
-
+  $("ro").hidden = !state.read_only;
+  $("new-btn").hidden = state.read_only;
   $("stats").replaceChildren(
-    el("div", { class: "stat" }, el("b", {}, `${Math.round(stats.progress_pct)}%`), el("span", {}, `${stats.done} of ${stats.total} done`)),
-    el("div", { class: "stat active" }, el("b", {}, stats.in_progress), el("span", {}, "in progress")),
-    el("div", { class: "stat" }, el("b", {}, stats.pending - stats.in_progress), el("span", {}, "pending")),
-    stats.overdue ? el("div", { class: "stat overdue" }, el("b", {}, stats.overdue), el("span", {}, "overdue")) : null);
+    el("span", { class: "stat" }, el("b", {}, `${Math.round(stats.progress_pct)}%`), `${stats.done}/${stats.total} done`),
+    el("span", { class: "stat" }, el("b", {}, stats.in_progress), "in progress"),
+    el("span", { class: "stat" }, el("b", {}, stats.pending - stats.in_progress), "to do"),
+    stats.overdue ? el("span", { class: "stat overdue" }, el("b", {}, stats.overdue), "overdue") : null);
   $("bar").style.width = stats.progress_pct + "%";
 
-  // In progress.
-  const active = tasks.filter((t) => t.in_progress && !t.done).sort(cmp);
-  $("now-section").hidden = active.length === 0;
-  $("now").replaceChildren(...active.map((t) => el("div", { class: "card" },
-    el("div", { class: "top" },
-      el("div", {}, el("span", { class: "id" }, t.id + "  "), el("span", { class: "desc" }, t.description)),
-      el("div", { class: "meta" }, t.started_at ? "started " + rel(t.started_at) : "")),
-    notesList(t.notes, 3))));
-
-  // Tag filter chips.
-  const allTags = [...new Set(tasks.filter((t) => !t.done).flatMap((t) => t.tags || []))].sort();
-  if (tagFilter && !allTags.includes(tagFilter)) tagFilter = null;
-  $("tags").replaceChildren(...(allTags.length ? [null, ...allTags] : []).map((g) =>
-    el("button", { class: "chip" + (tagFilter === g ? " on" : ""), onclick: () => { tagFilter = g; render(); } }, g || "all")));
-
-  // Plan.
-  let open = tasks.filter((t) => !t.done);
-  if (tagFilter) open = open.filter((t) => (t.tags || []).includes(tagFilter));
-  $("plan-count").textContent = open.length ? `${open.length} open` : "";
-  $("plan").replaceChildren(...(open.length
-    ? tree(open).map(([t, d]) => taskRow(t, d, tasks))
-    : [el("li", { class: "empty" }, stats.total ? "Nothing left to do." : "No tasks yet. They appear here as soon as they are added.")]));
-
-  // Done.
-  const done = tasks.filter((t) => t.done).sort((a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0));
-  $("done-count").textContent = done.length ? String(done.length) : "";
-  $("done-wrap").hidden = done.length === 0;
-  $("done").replaceChildren(...done.slice(0, 200).map((t) => taskRow(t, 0, tasks)));
-
-  // Activity.
-  const actors = [...new Set(events.map((e) => e.actor))].sort();
-  $("actors").replaceChildren(...(actors.length > 1 ? [null, ...actors] : []).map((a) =>
-    el("button", { class: "chip" + (actorFilter === a ? " on" : ""), onclick: () => { actorFilter = a; render(); } }, a || "everyone")));
-  const feed = events.filter((e) => !actorFilter || e.actor === actorFilter).slice().reverse();
-  $("feed").replaceChildren(...(feed.length
-    ? feed.map((e) => el("li", {},
-        el("span", { class: "t", title: new Date(e.ts).toLocaleString() }, clock(e.ts)),
-        el("div", {},
-          el("div", { class: "what" }, actorPill(e.actor), " ", el("span", { class: "act act-" + e.action }, e.action), " ", e.task),
-          e.detail ? el("div", { class: "d" }, e.detail) : null)))
-    : [el("li", { class: "empty" }, "No activity yet.")]));
-
-  prev = new Map(tasks.map((t) => [t.id, stateKey(t)]));
+  renderFilters();
+  renderBoard();
+  renderActivity();
+  if (ui.open) renderDrawer();
+  prevKeys = new Map(state.tasks.map((t) => [t.id, stateKey(t)]));
 }
+
+function renderFilters() {
+  $("prio-chips").replaceChildren(...[null, "high", "medium", "low"].map((p) =>
+    el("button", { class: "chip" + (ui.prio === p ? " on" : ""), onclick: () => { ui.prio = ui.prio === p ? null : p; render(); } },
+      p === null ? "Any priority" : PRIO_LABEL[p])));
+  const tags = [...new Set(state.tasks.flatMap((t) => t.tags || []))].sort();
+  if (ui.tag && !tags.includes(ui.tag)) ui.tag = null;
+  $("tag-chips").replaceChildren(...tags.map((g) =>
+    el("button", { class: "chip" + (ui.tag === g ? " on" : ""), onclick: () => { ui.tag = ui.tag === g ? null : g; render(); } }, g)));
+}
+
+function renderBoard() {
+  const visible = state.tasks.filter(matches);
+  const cols = STATES.map(([key, label]) => {
+    let list = visible.filter((t) => stateOf(t) === key);
+    list.sort(key === "done" ? doneCmp : cmp);
+    const total = list.length;
+    if (key === "done" && list.length > ui.doneLimit) list = list.slice(0, ui.doneLimit);
+
+    const cards = el("div", { class: "cards" });
+    if (ui.adding === key) cards.append(quickAdd(key));
+    for (const t of list) cards.append(card(t));
+    if (!total && ui.adding !== key) cards.append(el("div", { class: "col-empty" }, key === "pending" ? "Nothing to do" : key === "in_progress" ? "Nothing in progress" : "Nothing done yet"));
+    if (total > list.length) cards.append(el("button", { class: "more", onclick: () => { ui.doneLimit += 50; render(); } }, `Show ${Math.min(50, total - list.length)} more`));
+
+    const col = el("section", { class: "column col-" + key, "data-state": key, "aria-label": label },
+      el("div", { class: "col-head" },
+        el("span", { class: "mark" }), el("h2", {}, label), el("span", { class: "n" }, total),
+        readOnly() ? null : el("button", { class: "add", title: `Add to ${label}`, "aria-label": `Add task to ${label}`, onclick: () => { ui.adding = key; render(); } }, "+")),
+      cards);
+    if (!readOnly()) wireDrop(col, key);
+    return col;
+  });
+  const scrolls = [...document.querySelectorAll(".cards")].map((c) => c.scrollTop);
+  const ae = document.activeElement;
+  const focusWasOnBoard = !ae || ae === document.body || $("board").contains(ae);
+  $("board").replaceChildren(...cols);
+  document.querySelectorAll(".cards").forEach((c, i) => { c.scrollTop = scrolls[i] || 0; });
+  // Restore focus only if it was on the board, so typing elsewhere is never interrupted.
+  if (focusWasOnBoard && !ui.open) {
+    const q = document.querySelector(".quick input");
+    if (q) q.focus();
+    else if (ui.selected && ae !== document.body) document.querySelector(`.card[data-id="${ui.selected}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+function quickAdd(stateKeyName) {
+  const input = el("input", { placeholder: "Task title  +tag @ctx !high", "aria-label": "New task title", maxlength: "500" });
+  input.addEventListener("keydown", async (e) => {
+    if (e.key === "Escape") { ui.adding = null; render(); }
+    if (e.key === "Enter" && input.value.trim()) {
+      const spec = parseQuick(input.value);
+      if (!spec.description) { toast("Add a title", true); return; }
+      if (stateKeyName !== "pending") spec.state = stateKeyName;
+      input.disabled = true;
+      const t = await create(spec);
+      if (t) { toast("Task added"); render(); } else input.disabled = false;
+    }
+  });
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (ui.adding === stateKeyName && !input.value.trim() && document.activeElement !== input) { ui.adding = null; render(); }
+  }, 150));
+  return el("div", { class: "quick" }, input, el("small", {}, "Enter to add · Esc to cancel"));
+}
+
+function card(t) {
+  const st = stateOf(t);
+  const kids = children(t.id), doneKids = kids.filter((k) => k.done).length;
+  const parent = t.parent ? byId(t.parent) : null;
+  const last = (t.notes || []).at(-1);
+  const changed = prevKeys.size && prevKeys.get(t.id) !== undefined && prevKeys.get(t.id) !== stateKey(t);
+  const isNew = prevKeys.size && prevKeys.get(t.id) === undefined;
+  const pr = t.priority || "";
+
+  const n = el("article", {
+    class: `card p-${pr || "none"}` + (st === "done" ? " is-done" : "") + (ui.open === t.id ? " sel" : "") + (changed || isNew ? " flash" : ""),
+    tabindex: "0", draggable: readOnly() ? null : "true", "data-id": t.id,
+    "aria-label": `${t.description}, ${PRIO_LABEL[pr]} priority`,
+    onclick: () => openDrawer(t.id),
+    onfocus: () => { ui.selected = t.id; },
+    onkeydown: (e) => cardKeys(e, t),
+  },
+    el("div", { class: "c-top" },
+      el("button", {
+        class: "pri " + pr, title: readOnly() ? `Priority: ${PRIO_LABEL[pr]}` : `Priority: ${PRIO_LABEL[pr]} (click to change)`,
+        onclick: (e) => { e.stopPropagation(); if (!readOnly()) patch(t.id, { priority: PRIOS[(PRIOS.indexOf(pr) + 1) % PRIOS.length] }); },
+      }, pr ? PRIO_LABEL[pr] : "—"),
+      el("span", { class: "c-id" }, t.id),
+      t.due_date && st !== "done" ? el("span", { class: "c-due" + (isOverdue(t) ? " overdue" : ""), title: "Due " + ymd(t.due_date) }, (isOverdue(t) ? "overdue · " : "") + shortDate(t.due_date)) : null),
+    el("div", { class: "c-title" }, t.description),
+    parent ? el("div", { class: "c-parent", title: parent.description }, "↳ " + parent.description) : null,
+    last && st !== "pending" ? el("div", { class: "c-note", title: last.text }, last.text) : null,
+    el("div", { class: "c-foot" },
+      (t.tags || []).map((g) => el("span", { class: "tag" }, g)),
+      kids.length ? el("span", { class: "sub", title: `${doneKids} of ${kids.length} subtasks done` },
+        el("span", { class: "bar" }, el("i", { style: `width:${doneKids / kids.length * 100}%` })), `${doneKids}/${kids.length}`) : null,
+      st === "in_progress" && t.started_at ? el("span", { class: "c-when" }, "started " + rel(t.started_at)) : null,
+      st === "done" && t.completed_at ? el("span", { class: "c-when" }, rel(t.completed_at)) : null));
+
+  if (!readOnly()) {
+    n.addEventListener("dragstart", (e) => {
+      ui.dragging = t.id;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", t.id);
+      requestAnimationFrame(() => n.classList.add("dragging"));
+    });
+    n.addEventListener("dragend", () => {
+      ui.dragging = null;
+      document.querySelectorAll(".column.drop").forEach((c) => c.classList.remove("drop"));
+      render();
+    });
+  }
+  return n;
+}
+
+function wireDrop(col, key) {
+  let depth = 0;
+  col.addEventListener("dragenter", (e) => { if (!ui.dragging) return; e.preventDefault(); depth++; col.classList.add("drop"); });
+  col.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; col.classList.remove("drop"); } });
+  col.addEventListener("dragover", (e) => { if (ui.dragging) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } });
+  col.addEventListener("drop", (e) => {
+    e.preventDefault();
+    depth = 0; col.classList.remove("drop");
+    const id = e.dataTransfer.getData("text/plain") || ui.dragging;
+    ui.dragging = null;
+    const t = id && byId(id);
+    if (t && stateOf(t) !== key) moveTo(t, key);
+    else render();
+  });
+}
+
+function moveTo(t, key) {
+  // Optimistic: move the card now, the server response or stream confirms it.
+  const now = new Date().toISOString();
+  Object.assign(t, { done: key === "done", in_progress: key === "in_progress" });
+  if (key === "done") t.completed_at = now; else delete t.completed_at;
+  if (key === "in_progress") t.started_at = now; else if (key === "pending") delete t.started_at;
+  recomputeStats(); render();
+  patch(t.id, { state: key });
+}
+
+function cardKeys(e, t) {
+  if (e.target !== e.currentTarget) return;
+  const order = STATES.map((s) => s[0]), i = order.indexOf(stateOf(t));
+  const colCards = [...e.currentTarget.parentElement.querySelectorAll(".card")];
+  const ci = colCards.indexOf(e.currentTarget);
+  switch (e.key) {
+    case "Enter": e.preventDefault(); openDrawer(t.id); break;
+    case "ArrowDown": e.preventDefault(); colCards[ci + 1]?.focus(); break;
+    case "ArrowUp": e.preventDefault(); colCards[ci - 1]?.focus(); break;
+    case "ArrowRight": if (!readOnly() && i < 2) { e.preventDefault(); ui.selected = t.id; moveTo(t, order[i + 1]); } break;
+    case "ArrowLeft": if (!readOnly() && i > 0) { e.preventDefault(); ui.selected = t.id; moveTo(t, order[i - 1]); } break;
+    case "1": case "2": case "3": case "0":
+      if (!readOnly()) { e.preventDefault(); ui.selected = t.id; patch(t.id, { priority: { 1: "high", 2: "medium", 3: "low", 0: "" }[e.key] }); }
+      break;
+    default: return;
+  }
+}
+
+function renderActivity() {
+  $("activity").hidden = !ui.activity;
+  $("toggle-activity").classList.toggle("on", ui.activity);
+  if (!ui.activity) return;
+  const actors = [...new Set(state.events.map((e) => e.actor))].sort();
+  if (ui.actor && !actors.includes(ui.actor)) ui.actor = null;
+  $("actor-chips").replaceChildren(...(actors.length > 1 ? [null, ...actors] : []).map((a) =>
+    el("button", { class: "chip" + (ui.actor === a ? " on" : ""), onclick: () => { ui.actor = a; render(); } }, a || "everyone")));
+  const feed = state.events.filter((e) => !ui.actor || e.actor === ui.actor).slice().reverse().slice(0, 150);
+  $("feed").replaceChildren(...(feed.length ? feed.map((e) => el("li", {},
+    el("span", { class: "t", title: new Date(e.ts).toLocaleString() }, clock(e.ts)),
+    el("div", {},
+      el("div", {}, actorPill(e.actor), " ", el("span", { class: "act act-" + e.action }, e.action), " ",
+        byId(e.task_id) ? el("button", { class: "linkish", onclick: () => openDrawer(e.task_id) }, e.task) : e.task),
+      e.detail ? el("div", { class: "d" }, e.detail) : null)))
+    : [el("li", {}, el("span"), el("span", { class: "d" }, "No activity yet."))]));
+}
+
+// ---------- drawer ----------
+function openDrawer(id) {
+  ui.open = id; ui.confirmDelete = false; ui.selected = id;
+  $("drawer").hidden = false; $("scrim").hidden = false;
+  render();
+  $("drawer").querySelector(".x")?.focus();
+}
+function closeDrawer() {
+  const id = ui.open;
+  ui.open = null;
+  $("drawer").hidden = true; $("scrim").hidden = true;
+  render();
+  if (id) document.querySelector(`.card[data-id="${id}"]`)?.focus({ preventScroll: true });
+}
+
+function seg(options, current, onPick, disabled) {
+  return el("div", { class: "seg", role: "group" }, options.map(([val, label]) =>
+    el("button", { class: val === current ? "on" : "", "aria-pressed": String(val === current), disabled: disabled || null, onclick: () => { if (val !== current) onPick(val); } }, label)));
+}
+
+function renderDrawer() {
+  const t = byId(ui.open);
+  const d = $("drawer");
+  if (!t) { ui.open = null; d.hidden = true; $("scrim").hidden = true; return; }
+  // Don't clobber what the user is typing when a live update arrives.
+  const active = document.activeElement;
+  if (d.contains(active) && (active.tagName === "TEXTAREA" || active.tagName === "INPUT") && active.value !== active.defaultValue) return;
+  const ro = readOnly();
+
+  const title = el("textarea", { class: "d-title", rows: "1", "aria-label": "Title", readonly: ro || null }, t.description);
+  title.defaultValue = t.description;
+  const fit = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
+  requestAnimationFrame(fit);
+  title.addEventListener("input", fit);
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); title.blur(); } if (e.key === "Escape") { title.value = t.description; title.blur(); } });
+  title.addEventListener("blur", () => { const v = title.value.trim(); if (v && v !== t.description) patch(t.id, { description: v }); else title.value = t.description; });
+
+  const due = el("input", { class: "inp", type: "date", value: t.due_date ? ymd(t.due_date) : "", "aria-label": "Due date", disabled: ro || null });
+  due.addEventListener("change", () => patch(t.id, { due: due.value }));
+
+  const tags = el("input", { class: "inp", value: (t.tags || []).join(" "), placeholder: "+tag @context", "aria-label": "Tags", disabled: ro || null });
+  tags.defaultValue = tags.value;
+  const saveTags = () => {
+    const list = tags.value.split(/[\s,]+/).filter(Boolean).map((g) => /^[+@]/.test(g) ? g : "+" + g);
+    if (list.join(" ") !== (t.tags || []).join(" ")) patch(t.id, { tags: list });
+  };
+  tags.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); tags.blur(); } });
+  tags.addEventListener("blur", saveTags);
+
+  const banned = descendants(t.id); banned.add(t.id);
+  const parentSel = el("select", { class: "inp", "aria-label": "Parent task", disabled: ro || null },
+    el("option", { value: "" }, "— none —"),
+    state.tasks.filter((x) => !banned.has(x.id) && (!x.done || x.id === t.parent)).sort(cmp)
+      .map((x) => el("option", { value: x.id, selected: x.id === t.parent || null }, `${x.id} · ${x.description}`.slice(0, 80))));
+  parentSel.addEventListener("change", () => patch(t.id, { parent: parentSel.value }));
+
+  const kids = children(t.id).sort(cmp);
+  const subInput = el("input", { class: "inp", placeholder: "Add a subtask…", "aria-label": "New subtask", disabled: ro || null });
+  subInput.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter" && subInput.value.trim()) {
+      const spec = parseQuick(subInput.value); spec.parent = t.id;
+      subInput.value = ""; subInput.defaultValue = "";
+      if (await create(spec)) toast("Subtask added");
+    }
+  });
+
+  const note = el("textarea", { class: "inp", placeholder: "Write a note…  (Ctrl+Enter to add)", "aria-label": "New note", disabled: ro || null });
+  const addNote = () => { const v = note.value.trim(); if (v) { note.value = ""; note.defaultValue = ""; patch(t.id, { note: v }, "Note added"); } };
+  note.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); } });
+
+  const history = state.events.filter((e) => e.task_id === t.id).slice(-12).reverse();
+  const created = new Date(t.created_at);
+
+  d.replaceChildren(
+    el("div", { class: "d-head" },
+      el("span", { class: "c-id" }, t.id),
+      el("span", { class: "c-id" }, "created " + rel(t.created_at), " · " + created.toLocaleDateString()),
+      el("button", { class: "x", "aria-label": "Close", title: "Close (Esc)", onclick: closeDrawer }, "×")),
+    el("div", { class: "d-body" },
+      title,
+      el("div", { class: "field" }, el("label", {}, "Status"), seg(STATES, stateOf(t), (v) => patch(t.id, { state: v }), ro)),
+      el("div", { class: "field" }, el("label", {}, "Priority"), seg(PRIOS.slice().reverse().map((p) => [p, PRIO_LABEL[p]]), t.priority || "", (v) => patch(t.id, { priority: v }), ro)),
+      el("div", { class: "field" }, el("label", {}, "Due"), el("div", { class: "row2" }, due,
+        t.due_date && !ro ? el("button", { class: "btn", onclick: () => patch(t.id, { due: "" }) }, "Clear") : null)),
+      el("div", { class: "field" }, el("label", {}, "Tags"), tags),
+      el("div", { class: "field" }, el("label", {}, "Parent"), parentSel),
+      el("div", {},
+        el("h3", {}, kids.length ? `Subtasks · ${kids.filter((k) => k.done).length}/${kids.length}` : "Subtasks"),
+        kids.length ? el("ul", { class: "subs" }, kids.map((k) => el("li", { class: k.done ? "done" : "" },
+          el("input", { type: "checkbox", checked: k.done || null, "aria-label": "Done", disabled: ro || null,
+            onchange: (e) => patch(k.id, { state: e.target.checked ? "done" : "pending" }) }),
+          el("button", { class: "linkish", onclick: () => openDrawer(k.id) }, el("span", {}, k.description)),
+          k.in_progress && !k.done ? el("span", { class: "pill actor-human" }, "in progress") : null))) : null,
+        ro ? null : subInput),
+      el("div", {},
+        el("h3", {}, "Notes"),
+        ro ? null : el("div", {}, note, el("div", { class: "row2", style: "justify-content:flex-end;margin-top:6px" }, el("button", { class: "btn", onclick: addNote }, "Add note"))),
+        (t.notes || []).length ? el("ul", { class: "notes" }, t.notes.slice().reverse().map((n) => el("li", {},
+          el("div", { class: "meta" }, actorPill(n.actor), el("span", { title: new Date(n.created_at).toLocaleString() }, rel(n.created_at))),
+          el("div", {}, n.text)))) : el("div", { class: "c-id" }, "No notes yet.")),
+      history.length ? el("div", {}, el("h3", {}, "History"), el("ul", { class: "hist" }, history.map((e) =>
+        el("li", {}, el("span", { class: "t" }, clock(e.ts)), actorPill(e.actor), " ", e.action, e.detail ? " — " + e.detail : "")))) : null),
+    ro ? null : el("div", { class: "d-foot" },
+      ui.confirmDelete
+        ? [el("button", { class: "btn danger", onclick: () => remove(t.id) }, "Click to confirm delete"), el("button", { class: "btn", onclick: () => { ui.confirmDelete = false; renderDrawer(); } }, "Cancel")]
+        : el("button", { class: "btn danger", disabled: kids.length ? true : null, title: kids.length ? "Delete or move its subtasks first" : null, onclick: () => { ui.confirmDelete = true; renderDrawer(); } }, "Delete task"),
+      el("span", { class: "spacer" }),
+      t.started_at && !t.done ? el("span", {}, "started " + rel(t.started_at)) : null,
+      t.completed_at ? el("span", {}, "done " + rel(t.completed_at)) : null));
+}
+
+// ---------- global wiring ----------
+$("search").addEventListener("input", (e) => { ui.search = e.target.value.trim(); render(); });
+$("toggle-activity").addEventListener("click", () => { ui.activity = !ui.activity; localStorage.setItem("scope.activity", ui.activity ? "1" : "0"); render(); });
+$("new-btn").addEventListener("click", () => { ui.adding = "pending"; render(); document.querySelector(".quick input")?.focus(); });
+$("help-btn").addEventListener("click", () => { $("help").hidden = false; });
+$("help").addEventListener("click", () => { $("help").hidden = true; });
+$("scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if (e.key === "Escape") {
+    if (!$("help").hidden) { $("help").hidden = true; return; }
+    if (ui.open && !typing) { closeDrawer(); return; }
+    if (typing) document.activeElement.blur();
+    return;
+  }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "n" && !readOnly()) { e.preventDefault(); ui.adding = "pending"; render(); document.querySelector(".quick input")?.focus(); }
+  else if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+  else if (e.key === "a") { $("toggle-activity").click(); }
+  else if (e.key === "?") { $("help").hidden = false; }
+});
 
 function setLive(on, text) {
   $("live").className = "live " + (on ? "on" : "off");
   $("live-text").textContent = text;
 }
-
 function connect() {
   const es = new EventSource("/api/stream");
   es.addEventListener("state", (ev) => { state = JSON.parse(ev.data); setLive(true, "live"); render(); });
@@ -331,7 +730,7 @@ function connect() {
   es.onerror = () => setLive(false, "reconnecting…"); // EventSource retries on its own
 }
 connect();
-setInterval(render, 30000); // keep relative times fresh
+setInterval(() => { if (!ui.open) render(); }, 30000); // keep relative times fresh
 </script>
 </body>
 </html>

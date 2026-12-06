@@ -25,6 +25,8 @@ Use scope proactively in these situations:
 
 **The human follows your progress live** (`scope watch`, `scope serve`, or the Claude Code status line). Keeping `start` / `note` / `done` current is what makes that view useful — treat it as reporting, not bookkeeping.
 
+**The human also edits tasks** from those boards (drag to another state, reprioritize, add notes or tasks). Their changes are recorded with actor `human`. When resuming, or before acting on a task you planned earlier, re-read it (`scope show <ID> --json`) and check `scope activity --since 1h --json` for human changes — a note or reprioritization from the human is an instruction.
+
 Do **not** use scope for trivial one-shot tasks (single file edit, quick answer, single command).
 
 ---

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -262,7 +263,7 @@ func TestStatuslineText(t *testing.T) {
 
 func TestDashboardMux_rejectsForeignHost(t *testing.T) {
 	inTempScope(t)
-	h := dashboardMux(true)
+	h := dashboardMux(serverConfig{LoopbackOnly: true, Token: "t"})
 	for host, want := range map[string]int{
 		"127.0.0.1:7420":   http.StatusOK,
 		"localhost:7420":   http.StatusOK,
@@ -278,3 +279,114 @@ func TestDashboardMux_rejectsForeignHost(t *testing.T) {
 		}
 	}
 }
+
+func apiDo(t *testing.T, h http.Handler, method, path, body string, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "127.0.0.1:7420"
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestWriteAPI_guards(t *testing.T) {
+	inTempScope(t)
+	h := dashboardMux(serverConfig{LoopbackOnly: true, Token: "secret"})
+	ok := map[string]string{"X-Scope-Token": "secret"}
+
+	if rec := apiDo(t, h, "POST", "/api/tasks", `{"description":"x"}`, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("no token: got %d", rec.Code)
+	}
+	if rec := apiDo(t, h, "POST", "/api/tasks", `{"description":"x"}`, map[string]string{"X-Scope-Token": "nope"}); rec.Code != http.StatusForbidden {
+		t.Errorf("bad token: got %d", rec.Code)
+	}
+	cross := map[string]string{"X-Scope-Token": "secret", "Origin": "http://evil.example.com"}
+	if rec := apiDo(t, h, "POST", "/api/tasks", `{"description":"x"}`, cross); rec.Code != http.StatusForbidden {
+		t.Errorf("cross origin: got %d", rec.Code)
+	}
+	req := httptest.NewRequest("POST", "/api/tasks", strings.NewReader(`{"description":"x"}`))
+	req.Host = "127.0.0.1:7420"
+	req.Header.Set("X-Scope-Token", "secret")
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("text/plain body: got %d", rec.Code)
+	}
+	if rec := apiDo(t, h, "POST", "/api/tasks", `{"description":"x","evil":1}`, ok); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown field: got %d", rec.Code)
+	}
+	ro := dashboardMux(serverConfig{LoopbackOnly: true, ReadOnly: true, Token: "secret"})
+	if rec := apiDo(t, ro, "POST", "/api/tasks", `{"description":"x"}`, ok); rec.Code != http.StatusForbidden {
+		t.Errorf("read-only: got %d", rec.Code)
+	}
+	if tasks, _ := LoadTasks(); len(tasks) != 0 {
+		t.Errorf("refused requests must not write, found %d tasks", len(tasks))
+	}
+	page := apiDo(t, h, "GET", "/", "", nil).Body.String()
+	if !strings.Contains(page, "secret") || strings.Contains(page, "__SCOPE_TOKEN__") {
+		t.Error("page must embed the token")
+	}
+}
+
+func TestWriteAPI_boardFlow(t *testing.T) {
+	inTempScope(t)
+	t.Setenv("SCOPE_ACTOR", "human")
+	h := dashboardMux(serverConfig{LoopbackOnly: true, Token: "k"})
+	ok := map[string]string{"X-Scope-Token": "k"}
+
+	rec := apiDo(t, h, "POST", "/api/tasks", `{"description":"Card","priority":"high","tags":["+ui"]}`, ok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	var created Task
+	json.Unmarshal(rec.Body.Bytes(), &created)
+
+	steps := []struct {
+		body  string
+		check func(Task) bool
+	}{
+		{`{"state":"done"}`, func(x Task) bool { return x.Done }},
+		{`{"state":"in_progress"}`, func(x Task) bool { return x.InProgress && !x.Done }}, // reopen from done
+		{`{"priority":"","tags":[],"due":"2026-12-24","note":"moved by hand"}`, func(x Task) bool {
+			return x.Priority == "" && len(x.Tags) == 0 && x.DueDate != nil && len(x.Notes) == 1
+		}},
+		{`{"state":"pending"}`, func(x Task) bool { return !x.InProgress && !x.Done }},
+	}
+	for _, st := range steps {
+		rec := apiDo(t, h, "PATCH", "/api/tasks/"+created.ID, st.body, ok)
+		var got Task
+		json.Unmarshal(rec.Body.Bytes(), &got)
+		if rec.Code != http.StatusOK || !st.check(got) {
+			t.Errorf("PATCH %s: %d %s", st.body, rec.Code, rec.Body)
+		}
+	}
+	if rec := apiDo(t, h, "PATCH", "/api/tasks/"+created.ID, `{"priority":"urgent"}`, ok); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad priority: got %d", rec.Code)
+	}
+	if rec := apiDo(t, h, "PATCH", "/api/tasks/zzzz", `{"state":"done"}`, ok); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown id: got %d", rec.Code)
+	}
+	if rec := apiDo(t, h, "DELETE", "/api/tasks/"+created.ID, "", ok); rec.Code != http.StatusOK {
+		t.Errorf("delete: %d %s", rec.Code, rec.Body)
+	}
+	events, _ := LoadEvents(time.Time{}, 0)
+	var actions []string
+	for _, e := range events {
+		actions = append(actions, e.Action)
+		if e.Actor != "human" {
+			t.Errorf("board changes must be attributed to human, got %s", e.Actor)
+		}
+	}
+	if got := strings.Join(actions, ","); got != "add,done,start,edit,note,stop,rm" {
+		t.Errorf("activity = %s", got)
+	}
+}
+
+func timeZero() time.Time { return time.Time{} }

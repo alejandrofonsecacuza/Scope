@@ -40,7 +40,7 @@ scope status --json
 - **JSON mode** — Every command supports `--json`. No ANSI, no decoration, fully parseable.
 - **In progress, notes and subtasks** — `scope start`, `scope note`, `--parent`: see what is being worked on, why, and how far along each goal is.
 - **Activity feed** — every change is appended to `.scope/events.jsonl` with who made it (`claude` or `human`); read it with `scope activity`.
-- **Live views for humans** — `scope watch` (terminal), `scope serve` (web page) and `scope statusline` (Claude Code status line) update the moment a task changes.
+- **Live boards for humans** — `scope watch` (interactive terminal board) and `scope serve` (drag-and-drop kanban in the browser) update the moment a task changes, and let you edit everything; `scope statusline` puts progress in the Claude Code status line.
 - **Safe concurrent writes** — writes are atomic and serialized with a file lock, so an agent and a human (or several agents) can work at the same time without losing changes.
 - **Single binary** — No runtime dependencies. Data lives in `.scope/`.
 
@@ -104,7 +104,7 @@ scope status
 | `scope stop <ID> ['note']` | Pause an in-progress task |
 | `scope note <ID> 'text'` | Attach a note to a task |
 | `scope done <ID> ['note']` | Mark a task complete, optionally with a closing note |
-| `scope undo <ID>` | Revert a task to pending |
+| `scope undo <ID> ['note']` | Revert a task to pending |
 | `scope rm <ID>` | Permanently delete a task |
 | `scope edit <ID> [opts]` | Edit a task in place |
 | `scope show <ID>` | Full details of one task |
@@ -113,8 +113,8 @@ scope status
 | `scope log` | All tasks, any status |
 | `scope activity [-n N] [--since 2h]` | Activity feed: who did what, when |
 | `scope status` | Progress summary |
-| `scope watch` | Live terminal dashboard |
-| `scope serve [--port 7420]` | Live web dashboard |
+| `scope watch` (or `scope tui`) | Interactive live board in the terminal |
+| `scope serve [--port 7420]` | Live kanban board in the browser |
 | `scope statusline` | One-line summary for the Claude Code status line |
 | `scope --version` | Print installed version |
 
@@ -134,6 +134,8 @@ scope status
 | `--clear-parent` | `edit` | Make the task top-level again |
 | `-n N`, `--since 2h\|3d\|DATE` | `activity` | Limit the feed (`-n 0` = all) |
 | `--port N`, `--host H` | `serve` | Listen address (default `127.0.0.1:7420`) |
+| `--read-only` | `serve` | Disable editing on the board |
+| `--once` | `watch` | Print a snapshot instead of the interactive board |
 
 ---
 
@@ -186,18 +188,47 @@ Fields `in_progress`, `priority`, `due_date`, `parent`, `notes`, `started_at` an
 
 ## Following an agent's progress
 
-When an agent drives scope, these views let you watch along without reading the transcript.
+When an agent drives scope, these views let you follow along and step in without reading the transcript. Both update the moment anything changes, whether the change came from the agent, the CLI or the other view.
 
 ```bash
-scope watch                # full-screen terminal dashboard, redraws as tasks change (q to quit)
-scope watch --once         # print one frame and exit
-scope serve                # web dashboard at http://127.0.0.1:7420, pushed live to the browser
+scope watch                # interactive board in the terminal (alias: scope tui)
+scope serve                # kanban board in the browser at http://127.0.0.1:7420
+scope watch --once         # print a one-shot snapshot and exit
 scope activity --since 1h  # what happened in the last hour, and who did it
 ```
 
-Both dashboards show the task in progress with its latest notes, the plan as a tree with subtask progress, recently finished work and the activity feed. `scope serve` is read-only and listens on `127.0.0.1` only by default; it has no authentication, so think twice before using `--host 0.0.0.0`.
+### Terminal: `scope watch`
 
-Who made each change is recorded automatically: `claude` when the command runs inside Claude Code (which sets `CLAUDECODE=1`), `human` otherwise. Set `SCOPE_ACTOR=name` to override it, for example for a CI job or a second agent.
+Tasks grouped by state (in progress, to do as a subtask tree, done) with a detail pane for the selected task: status, priority, due date, tags, parent, subtasks, notes and history. Everything is editable from the keyboard:
+
+| Keys | Action |
+|---|---|
+| `↑` `↓` / `j` `k` | Move (`PgUp` `PgDn`, `g` `G`) |
+| `space` | Start / pause |
+| `x` | Mark done / reopen |
+| `a` / `A` | Add a task / add a subtask under the selected one |
+| `e` `n` `u` `t` `m` | Edit title, add note, due date, tags, parent |
+| `p` or `1` `2` `3` `0` | Cycle priority / set high, medium, low, none |
+| `D` | Delete (asks y/n) |
+| `/` | Live filter by text, tag or ID |
+| `c` | Show / hide done tasks |
+| `Tab` | Activity feed |
+| `?` / `q` | Help / quit |
+
+Quick add understands `+tag`, `@context` and `!high`, `!med`, `!low`: `a` then `Fix login +auth !high`.
+
+### Browser: `scope serve`
+
+A kanban board with **To do**, **In progress** and **Done** columns, cards sorted by priority (done: most recent first).
+
+- Drag a card to another column to change its state; dragging a done card back reopens it.
+- Click a card to open its details: edit title, status, priority, due date, tags and parent; tick off or add subtasks; add notes; see its history; delete it.
+- Click the priority badge on a card to cycle it. Add tasks with **New task**, the **+** on each column, or `n`.
+- Filter by text (`/`), priority and tag. Toggle the activity feed with `a`. Cards are keyboard-operable: arrows move focus and cards, `1` `2` `3` `0` set priority, `Enter` opens.
+
+Security: the server listens on `127.0.0.1` only. Every write needs a random per-run token that is embedded in the page, so other websites you visit cannot change your tasks. `--read-only` disables editing. With `--host` set to anything beyond localhost the board is always read-only and has no authentication, so anyone who can reach the port can read your tasks.
+
+Who made each change is recorded automatically: `claude` when the command runs inside Claude Code (which sets `CLAUDECODE=1`), `human` otherwise. Changes made in `scope watch` and `scope serve` are always recorded as `human`. Set `SCOPE_ACTOR=name` to override it, for example for a CI job or a second agent.
 
 ### Claude Code status line
 

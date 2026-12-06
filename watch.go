@@ -3,11 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -54,18 +52,8 @@ func fileStamp() string {
 }
 
 func handleWatch(args []string) {
-	once, args := extractBoolFlag(args, "--once")
-	intervalStr, _ := extractFlag(args, "--interval")
+	once, _ := extractBoolFlag(args, "--once")
 	requireInit(false)
-
-	interval := 500 * time.Millisecond
-	if intervalStr != "" {
-		d, err := time.ParseDuration(intervalStr)
-		if err != nil || d < 50*time.Millisecond {
-			die(false, fmt.Sprintf("invalid --interval '%s': use e.g. 500ms or 2s", intervalStr))
-		}
-		interval = d
-	}
 
 	outFd := int(os.Stdout.Fd())
 	if once || !term.IsTerminal(outFd) {
@@ -87,62 +75,7 @@ func handleWatch(args []string) {
 		return
 	}
 
-	// Interactive mode: alternate screen, hidden cursor, raw keyboard input.
-	inFd := int(os.Stdin.Fd())
-	quit := make(chan struct{}, 1)
-	if term.IsTerminal(inFd) {
-		if old, err := term.MakeRaw(inFd); err == nil {
-			defer term.Restore(inFd, old)
-			go func() {
-				buf := make([]byte, 1)
-				for {
-					n, err := os.Stdin.Read(buf)
-					if err != nil {
-						return
-					}
-					if n == 1 && (buf[0] == 'q' || buf[0] == 'Q' || buf[0] == 3 || buf[0] == 27) {
-						quit <- struct{}{}
-						return
-					}
-				}
-			}()
-		}
-	}
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-
-	fmt.Print("\x1b[?1049h\x1b[?25l")
-	defer fmt.Print("\x1b[?25h\x1b[?1049l")
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	lastStamp, lastW, lastH := "", 0, 0
-	var lastDraw time.Time
-	for {
-		w, h, err := term.GetSize(outFd)
-		if err != nil {
-			w, h = 100, 40
-		}
-		stamp := fileStamp()
-		if stamp != lastStamp || w != lastW || h != lastH || time.Since(lastDraw) > 15*time.Second {
-			lastStamp, lastW, lastH, lastDraw = stamp, w, h, time.Now()
-			var lines []string
-			if data, err := loadDashData(50); err != nil {
-				lines = []string{" scope watch: " + err.Error()}
-			} else {
-				lines = renderDashboard(data, w, h)
-			}
-			// Home, draw each line clearing its tail, then clear below.
-			fmt.Print("\x1b[H" + strings.Join(lines, "\x1b[K\r\n") + "\x1b[K\x1b[J")
-		}
-		select {
-		case <-quit:
-			return
-		case <-sigs:
-			return
-		case <-ticker.C:
-		}
-	}
+	runTUI()
 }
 
 // --- RENDERING ---

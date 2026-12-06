@@ -19,8 +19,8 @@ var LangMap = map[string]string{
 	"HelpLog":        "All tasks, any status",
 	"HelpActivity":   "Activity feed: who did what, when [-n N] [--since 2h]",
 	"HelpStatus":     "Progress summary with counts and bar",
-	"HelpWatch":      "Live dashboard in the terminal (q to quit)",
-	"HelpServe":      "Live web dashboard on http://127.0.0.1:7420",
+	"HelpWatch":      "Interactive live board in the terminal (? for keys)",
+	"HelpServe":      "Live kanban board on http://127.0.0.1:7420",
 	"HelpStatusline": "One-line summary for the Claude Code status line",
 
 	"ErrUnknownCmd":   "Unknown command:",
